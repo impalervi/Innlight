@@ -1,0 +1,7 @@
+deploy.config.json
+dist/
+*.zip
+.vscode/
+.luacheckcache
+CLAUDE.md
+.claude/settings.local.json

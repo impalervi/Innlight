@@ -1,0 +1,7 @@
+## Interface: 16001
+## Title: LibSharedScrollsNetwork-3.0
+## Notes: One shared list of players a mage can visit with a Scroll of Liminal Passage, across add-ons.
+## Version: r9
+## X-License: MIT
+
+lib.xml

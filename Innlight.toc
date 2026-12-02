@@ -1,0 +1,30 @@
+## Interface: 16001
+## Title: Innlight
+## Notes: Every lit inn is a mage waiting. A map of hosts for the Scroll of Liminal Passage. /inn
+## Author: ImpalerV
+## Version: 0.1.0
+## SavedVariables: InnlightDB
+## IconTexture: Interface\Icons\Spell_Arcane_PortalStormwind
+## X-License: MIT
+
+Libs\LibStub\LibStub.lua
+Libs\LibSharedScrollsNetwork-3.0\lib.xml
+
+Core\Theme.lua
+Core\Init.lua
+Core\Platform.lua
+Core\Maps.lua
+Data\Settlements.lua
+Data\Reveal.lua
+Core\Model.lua
+Core\Network.lua
+Core\Scan.lua
+
+UI\Templates.xml
+UI\Widgets.lua
+UI\MapView.lua
+UI\ListView.lua
+UI\MapPreview.lua
+UI\DetailView.lua
+UI\Settings.lua
+UI\Window.lua
