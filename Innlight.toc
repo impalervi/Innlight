@@ -1,11 +1,13 @@
 ## Interface: 16001
 ## Title: Innlight
 ## Notes: Every lit inn is a mage waiting. A map of hosts for the Scroll of Liminal Passage. /inn
-## Author: ImpalerV
+## Author: ImpalerV (Marvi Sparkweaver)
 ## Version: 0.1.0
 ## SavedVariables: InnlightDB
+# This icon file is proven to load on Forever (the AddOn list shows it). Do not swap it for
+# an unverified path: a bad texture path can crash the Forever client.
 ## IconTexture: Interface\Icons\Spell_Arcane_PortalStormwind
-## X-License: MIT
+## X-License: MIT (code); Data/Reveal.lua from OpenMap (MIT)
 
 Libs\LibStub\LibStub.lua
 Libs\LibSharedScrollsNetwork-3.0\lib.xml
@@ -16,9 +18,11 @@ Core\Platform.lua
 Core\Maps.lua
 Data\Settlements.lua
 Data\Reveal.lua
+Core\Reveal.lua
 Core\Model.lua
 Core\Network.lua
 Core\Scan.lua
+Core\Trip.lua
 
 UI\Templates.xml
 UI\Widgets.lua

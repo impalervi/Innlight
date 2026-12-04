@@ -10,11 +10,18 @@ v0.1 prototype
 
 ## Slash Commands
 
-- `/inn` — Toggle the inn map
-- `/inn api` — Show API reference
-- `/inn demo` — Run demo mode
-- `/inn status` — Show connection status
-- `/inn list on|off` — Toggle inn listing
+- `/inn` (or `/innlight`) — Open or close the window
+- `/inn api` — Print API diagnostics
+- `/inn demo` — Toggle demo hosts
+- `/inn status` — Print listing / connection / host status
+- `/inn share on|off` — Share where you rest so mages can teleport to you
+- `/inn scan <zone or town>` — Search that zone or town for players (one /who)
+- `/inn compact` — Switch between the compact and the full window
+- `/inn debug` — Toggle debug chatter
+- `/inn mapdebug` — Print map canvas internals
+- `/inn probe [mapID] [fileID]` — List file ids a map would load, flag a match
+- `/inn maps <name>` — Search the zone index (e.g. `/inn maps zephras`)
+- `/inn help` — Show the command list
 
 ## Deployment
 
@@ -33,7 +40,9 @@ Or on macOS/Linux:
 ## Credits
 
 - **LibSharedScrollsNetwork-3.0** by exeDavid (MIT)
+- Map reveal data from **OpenMap** (MIT, see LICENSES/OpenMap-MIT.txt); map art is Blizzard's
 
 ## License
 
-MIT — See LICENSE for details.
+MIT — See LICENSE for details. `Data/Reveal.lua` comes from OpenMap (MIT, see
+LICENSES/OpenMap-MIT.txt).

@@ -71,75 +71,20 @@ local function DrawBase(mapID)
   return drawn > 0
 end
 
--- Reveal overlays (mirrors PlaceRevealTiles / RefreshReveal in UI/MapView.lua) -----------
-
-local function RevealTexture()
-  P.revealUsed = P.revealUsed + 1
-  local tex = P.reveal[P.revealUsed]
-  if not tex then
-    tex = P.layer:CreateTexture(nil, "ARTWORK", nil, -1)
-    P.reveal[P.revealUsed] = tex
-  end
-  return tex
-end
-
--- 256px tiles, each file padded to a power of two, row-major (MapExplorationPinMixin).
-local function PlaceRevealTiles(files, offsetX, offsetY, width, height)
-  if not offsetX or not offsetY or not width or not height then return end
-  local numWide, numTall = math.ceil(width / 256), math.ceil(height / 256)
-  for j = 1, numTall do
-    local pixelH = (j < numTall) and 256 or ((height % 256 == 0) and 256 or (height % 256))
-    local fileH = 16
-    while fileH < pixelH do fileH = fileH * 2 end
-    for k = 1, numWide do
-      local pixelW = (k < numWide) and 256 or ((width % 256 == 0) and 256 or (width % 256))
-      local fileW = 16
-      while fileW < pixelW do fileW = fileW * 2 end
-      local id = tonumber(files[(j - 1) * numWide + k])
-      if id then
-        local tex = RevealTexture()
-        tex:SetSize(pixelW, pixelH)
-        tex:SetTexCoord(0, pixelW / fileW, 0, pixelH / fileH)
-        tex:ClearAllPoints()
-        tex:SetPoint("TOPLEFT", P.layer, "TOPLEFT", offsetX + 256 * (k - 1), -(offsetY + 256 * (j - 1)))
-        W.SetSmoothTexture(tex, id)
-        tex:Show()
-      end
-    end
-  end
-end
+-- Reveal overlays: the same tiles the full map draws (W.RevealTiles), from a pool ----------
 
 local function DrawReveal(mapID)
-  for i = 1, P.revealUsed do P.reveal[i]:Hide() end
-  P.revealUsed = 0
-
-  -- Pieces this character explored, from the game.
-  local seen = {}
-  if C_MapExplorationInfo and C_MapExplorationInfo.GetExploredMapTextures then
-    local ok, explored = pcall(C_MapExplorationInfo.GetExploredMapTextures, mapID)
-    for _, info in ipairs((ok and type(explored) == "table" and explored) or {}) do
-      local key = tostring(info.textureWidth) .. ":" .. tostring(info.textureHeight) .. ":"
-        .. tostring(info.offsetX) .. ":" .. tostring(info.offsetY)
-      seen[key] = true
-      if not info.isShownByMouseOver then
-        PlaceRevealTiles(info.fileDataIDs or {}, info.offsetX, info.offsetY, info.textureWidth, info.textureHeight)
-      end
+  local used = 0
+  for _, spec in ipairs(W.RevealTiles(mapID)) do
+    local tex = P.reveal[used + 1]
+    if not tex then
+      tex = P.layer:CreateTexture(nil, "ARTWORK", nil, -1)
+      P.reveal[used + 1] = tex
     end
+    if W.PlaceRevealTile(tex, P.layer, spec) then used = used + 1 end
   end
-
-  -- Everything else from Data/Reveal.lua, keyed by the map's art id.
-  local artID
-  if C_Map and C_Map.GetMapArtID then
-    local ok, id = pcall(C_Map.GetMapArtID, mapID)
-    if ok then artID = id end
-  end
-  local pieces = NS.MapReveal and artID and NS.MapReveal[artID]
-  for key, ids in pairs(pieces or {}) do
-    if not seen[key] then
-      local w, h, x, y = strsplit(":", key)
-      PlaceRevealTiles({ strsplit(",", ids) }, tonumber(x), tonumber(y), tonumber(w), tonumber(h))
-    end
-  end
+  for i = used + 1, #P.reveal do P.reveal[i]:Hide() end
+  P.revealUsed = used
 end
 
 -- Fit, centre and pin --------------------------------------------------------------------
@@ -156,7 +101,8 @@ local function EnsurePin()
   if P.pin then return P.pin end
   local ok, pin = pcall(CreateFrame, "Frame", nil, P.anchor, "InnlightPinTemplate")
   if not ok or not pin then return nil end
-  -- Art only: no canvas, no scripts, no mouse. Same look as the map pins, 22px.
+  -- Art only: no canvas, no scripts, no mouse. Same look as the map pins, 22px (the 14px
+  -- network dot scales with it, keeping its top-right spot on the ring).
   if type(pin.StyleArt) == "function" then pcall(pin.StyleArt, pin) end
   pin:EnableMouse(false)
   pin:SetScale(PIN_SIZE / PIN_TEMPLATE_SIZE)

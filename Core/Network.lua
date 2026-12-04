@@ -8,6 +8,7 @@ local lib = nil
 local libOk = false
 local warnedMissing = false
 local warnedProtocol = false
+local online = 0 -- hosts on the shared list at the last HostsChanged
 
 local function LoadLib()
   if libOk then return true end
@@ -23,7 +24,7 @@ local function LoadLib()
   local ok, result = pcall(LibStub, "LibSharedScrollsNetwork-3.0", true)
   if not ok or not result then
     if not warnedMissing then
-      NS.Print("LibSharedScrollsNetwork-3.0 is missing; listing and hosts are disabled")
+      NS.Print("LibSharedScrollsNetwork-3.0 is missing; location sharing and hosts are disabled")
       warnedMissing = true
     end
     return false
@@ -34,15 +35,107 @@ local function LoadLib()
   return true
 end
 
---- Wires callbacks and applies the saved listing settings. Safe to call once at login.
+-- Visitor confirmation (db.confirmVisitors) ---------------------------------------------
+
+local POPUP = "INNLIGHT_VISITOR"
+
+local function ClassLabel(classFile)
+  if type(classFile) ~= "string" or classFile == "" then return nil end
+  local names = LOCALIZED_CLASS_NAMES_MALE
+  local localized = type(names) == "table" and NS.Platform.ReadString(names[classFile])
+  return localized or (classFile:sub(1, 1) .. classFile:sub(2):lower())
+end
+
+-- "Jaina Proudmoore (Mage 60)". The library hands over plain text only (no | codes), and
+-- the popup shows it as text.
+local function VisitorLabel(name, mage)
+  local who = (type(mage) == "table" and NS.Platform.ReadString(mage.full)) or tostring(name or "?")
+  local parts = {}
+  local class = type(mage) == "table" and ClassLabel(mage.class)
+  if class then parts[#parts + 1] = class end
+  local level = type(mage) == "table" and tonumber(mage.level)
+  if level then parts[#parts + 1] = tostring(level) end
+  if #parts > 0 then who = who .. " (" .. table.concat(parts, " ") .. ")" end
+  return who
+end
+
+local function EnsurePopup()
+  if type(StaticPopupDialogs) ~= "table" then return false end
+  if StaticPopupDialogs[POPUP] then return true end
+  StaticPopupDialogs[POPUP] = {
+    text = "%s wants to teleport to you. Let them?",
+    button1 = ACCEPT or "Accept",
+    button2 = DECLINE or "Decline",
+    OnAccept = function(_, data)
+      if type(data) == "table" and data.answer then data.answer(true) end
+    end,
+    -- Decline, Escape, or another popup taking its place: "busy", which counts only half
+    -- against this host on the mage's side. On a timeout the library has already told the
+    -- mage "busy" itself (it waits 20 seconds for an answer), so nothing more is sent.
+    OnCancel = function(_, data, reason)
+      if reason == "timeout" then return end
+      if type(data) == "table" and data.answer then data.answer(false, "busy") end
+    end,
+    timeout = 20,
+    whileDead = true,
+    hideOnEscape = true,
+    multiple = true, -- one card per mage: two asking at once each get their own answer
+    preferredIndex = 3,
+  }
+  return true
+end
+
+-- lib:SetInviteCheck callback: shows the popup and answers later from it.
+local function ConfirmVisitor(name, mage, answer)
+  if not EnsurePopup() or type(StaticPopup_Show) ~= "function" then return false, "busy" end
+  local ok, dialog = pcall(StaticPopup_Show, POPUP, VisitorLabel(name, mage), nil, { answer = answer })
+  if not ok or not dialog then return false, "busy" end
+  -- Nothing returned: the popup calls answer().
+end
+
+local function ApplyInviteCheck(on)
+  local ok, err = pcall(lib.SetInviteCheck, lib, NS.Network, on and ConfirmVisitor or nil)
+  if not ok then NS.Print("SetInviteCheck failed: " .. tostring(err)) end
+end
+
+-- Setup -----------------------------------------------------------------------------------
+
+-- Tells the library whether to list the player (lib:SetOpen). Per the library's rules
+-- (AGENTS.md) it is called only from the share setting (NS.Network.SetShare) and once at
+-- login with the saved value, never from the other settings.
+local function ApplyShare(on)
+  if not libOk or not lib then return end
+  local ok, err = pcall(lib.SetOpen, lib, on and true or false)
+  if not ok then NS.Print("SetOpen failed: " .. tostring(err)) end
+end
+
+--- Pushes the saved audience, spare chat slots and visitor popup to the library. The UI
+--- calls it after changing one of them. Location sharing is not touched here: the share
+--- toggle uses NS.Network.SetShare.
+function NS.Network.ApplySettings()
+  if not libOk or not lib then return end
+  local db = NS.db or NS.DEFAULTS
+
+  local okAudience, errAudience = pcall(lib.SetAudience, lib, db.friendsOnly and "friends" or "all")
+  if not okAudience then NS.Print("SetAudience failed: " .. tostring(errAudience)) end
+
+  local okSlots, errSlots = pcall(lib.SetSpareSlots, lib, tonumber(db.spareSlots) or 0)
+  if not okSlots then NS.Print("SetSpareSlots failed: " .. tostring(errSlots)) end
+
+  ApplyInviteCheck(db.confirmVisitors and true or false)
+  NS.Events:Fire("NETWORK_STATUS")
+end
+
+--- Wires callbacks and applies the saved settings. Safe to call once at login.
 function NS.Network.Init()
   if not LoadLib() then return end
-  local db = NS.db or NS.DEFAULTS
 
   lib.RegisterCallback(NS.Network, "HostsChanged", function()
     local ok, hosts = pcall(lib.GetHosts, lib)
-    if ok and NS.Model and NS.Model.SetNetworkHosts then
-      NS.Model.SetNetworkHosts(hosts or {})
+    hosts = (ok and type(hosts) == "table") and hosts or {}
+    online = #hosts -- set first: the rebuild's DESTINATIONS_CHANGED refreshes the status bar
+    if NS.Model and NS.Model.SetNetworkHosts then
+      NS.Model.SetNetworkHosts(hosts)
     end
   end)
 
@@ -82,23 +175,27 @@ function NS.Network.Init()
     NS.Print("a newer protocol is in use on the shared network; consider updating")
   end)
 
-  local okOpen, errOpen = pcall(lib.SetOpen, lib, db.listMe)
-  if not okOpen then NS.Print("SetOpen failed: " .. tostring(errOpen)) end
+  ApplyShare((NS.db or NS.DEFAULTS).shareLocation)
+  NS.Network.ApplySettings()
 
-  local okAudience = pcall(lib.SetAudience, lib, db.friendsOnly and "friends" or "all")
-  if not okAudience then NS.Print("SetAudience failed") end
-
-  local okSlots = pcall(lib.SetSpareSlots, lib, db.spareSlots or 0)
-  if not okSlots then NS.Print("SetSpareSlots failed") end
+  -- Hold the channel for the whole session from login. Other add-ons embedding the same
+  -- library (Magetunnel does) call Release when their window closes; with no hold left and
+  -- sharing off, the library would try LeaveChannelByName, which Forever blocks
+  -- (ADDON_ACTION_BLOCKED). An ownerless Refresh is the library's documented session hold.
+  pcall(lib.Refresh, lib, false)
 end
 
---- Updates the listing switch, both in the saved variables and the library.
-function NS.Network.SetOpen(on)
-  if NS.db then NS.db.listMe = on end
-  if not libOk or not lib then return end
-  local ok, err = pcall(lib.SetOpen, lib, on)
-  if not ok then NS.Print("SetOpen failed: " .. tostring(err)) end
+--- The share setting: turns location sharing on or off, saves db.shareLocation and tells
+--- the library (lib:SetOpen). The settings toggle and /inn share call this.
+function NS.Network.SetShare(on)
+  on = on and true or false
+  if NS.db then NS.db.shareLocation = on end
+  ApplyShare(on)
+  NS.Events:Fire("NETWORK_STATUS")
 end
+
+--- Old name of NS.Network.SetShare, kept for existing callers.
+NS.Network.SetOpen = NS.Network.SetShare
 
 --- Call on window show: joins the channel if needed and asks who's listed. No owner is
 --- passed on purpose: an owned Refresh lets the library leave the channel when idle, and
@@ -113,10 +210,16 @@ end
 function NS.Network.Release()
 end
 
---- {listed, listedWhy, connected, connectedWhy, hosts = n}
+--- { listed, listedWhy, connected, connectedWhy, hosts (every host shown, scans included),
+--- online (hosts on the shared network list), sharing (db.shareLocation) }
 function NS.Network.Status()
+  local db = NS.db or NS.DEFAULTS
+  local hosts = (NS.Model and NS.Model.CountHosts and NS.Model.CountHosts()) or 0
   if not libOk or not lib then
-    return { listed = false, listedWhy = "nolib", connected = false, connectedWhy = "nolib", hosts = 0 }
+    return {
+      listed = false, listedWhy = "nolib", connected = false, connectedWhy = "nolib",
+      hosts = hosts, online = 0, sharing = db.shareLocation and true or false,
+    }
   end
 
   local listed, listedWhy = false, "error"
@@ -127,12 +230,12 @@ function NS.Network.Status()
   local okConnected, c1, c2 = pcall(lib.IsConnected, lib)
   if okConnected then connected, connectedWhy = c1, c2 end
 
-  local hosts = (NS.Model and NS.Model.CountHosts and NS.Model.CountHosts()) or 0
-
   return {
     listed = listed, listedWhy = listedWhy,
     connected = connected, connectedWhy = connectedWhy,
     hosts = hosts,
+    online = online,
+    sharing = db.shareLocation and true or false,
   }
 end
 
@@ -148,4 +251,12 @@ function NS.Network.Ask(name)
     return false, "error"
   end
   return result, why
+end
+
+--- Passthrough to lib:Arrived(name): tells the host the player got there. True when the
+--- library had a said-yes trip to that host.
+function NS.Network.Arrived(name)
+  if not libOk or not lib then return false end
+  local ok, result = pcall(lib.Arrived, lib, name)
+  return ok and result and true or false
 end

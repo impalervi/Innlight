@@ -20,10 +20,74 @@ W.GEAR = "Interface\\Buttons\\UI-OptionsButton"
 W.CLASS_ICONS = "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"
 W.MINIMAP_RING = "Interface\\Minimap\\MiniMap-TrackingBorder" -- gold minimap-button ring
 W.MINIMAP_DISC = "Interface\\Minimap\\UI-Minimap-Background"  -- opaque near-black disc (RGB 10,10,10)
+-- The character-create class sheet is unproven on Forever; keep it off unless verified.
+W.ALLOW_CLASS_SHEET = false
+-- Host-row action icons.
+-- Row action icons. Never a raw Interface\Icons path: on WoW Forever a path can resolve to
+-- a file id whose data is missing, and the async read then crashes the client (file 135757,
+-- Spell_Arcane_TeleportIronForge, did exactly that). Each icon is a list of candidates the
+-- game itself must be able to load: an atlas (validated with C_Texture.GetAtlasInfo), a
+-- spell's icon (what the spellbook shows), or an item's icon (what the bag shows). The first
+-- that resolves wins; otherwise a letter label is drawn. Known-bad file ids are refused.
+W.BAD_FILE_IDS = (NS.Reveal and NS.Reveal.BAD_IDS) or { [135757] = true } -- one list, kept in Core/Reveal.lua
+W.ICON_PASSAGE  = { label = "P", { item = 213548 }, { atlas = "MagePortalAlliance" } }
+W.ICON_WHISPER  = { label = "W", { atlas = "communities-icon-chat" }, { atlas = "chatframe-button-icon-chat" },
+                    { spell = 6673 } }
+W.ICON_INVITE   = { label = "I", { atlas = "socialqueuing-icon-group" }, { atlas = "groupfinder-icon-friend" },
+                    { spell = 698 } }
+W.ICON_TELEPORT = { label = "T", { atlas = "MagePortalAlliance", horde = "MagePortalHorde" }, { spell = 1953 } }
+-- The Scroll of Liminal Passage itself (bottom bar): the bag icon, nothing else.
+W.ICON_SCROLL   = { label = "S", { item = 213548 } }
+W.ResolvedIcons = {}
+
+local function AtlasExists(name)
+  if not name or not C_Texture or not C_Texture.GetAtlasInfo then return false end
+  local ok, info = pcall(C_Texture.GetAtlasInfo, name)
+  return ok and info ~= nil
+end
+
+local function SpellIcon(id)
+  local ok, tex
+  if C_Spell and C_Spell.GetSpellTexture then ok, tex = pcall(C_Spell.GetSpellTexture, id) end
+  if not (ok and tex) and type(GetSpellTexture) == "function" then ok, tex = pcall(GetSpellTexture, id) end
+  return ok and tonumber(tex) or nil
+end
+
+local function ItemIcon(id)
+  if not C_Item or not C_Item.GetItemIconByID then return nil end
+  local ok, tex = pcall(C_Item.GetItemIconByID, id)
+  return ok and tonumber(tex) or nil
+end
+
+--- Applies an icon spec (see W.ICON_*) to `tex`; returns a description, or nil when nothing
+--- safe resolved (the caller then shows the label).
+function W.ApplyIconSpec(tex, spec)
+  if type(spec) == "string" then return nil end -- raw paths are not used any more
+  local horde = UnitFactionGroup and select(1, UnitFactionGroup("player")) == "Horde"
+  for _, cand in ipairs(spec) do
+    if cand.atlas then
+      local name = (horde and cand.horde) or cand.atlas
+      if AtlasExists(name) and pcall(tex.SetAtlas, tex, name) then
+        tex:SetTexCoord(0, 1, 0, 1)
+        return "atlas " .. name
+      end
+    elseif cand.spell or cand.item then
+      local id = cand.spell and SpellIcon(cand.spell) or ItemIcon(cand.item)
+      if id and id > 0 and not W.BAD_FILE_IDS[id] and W.SetSmoothTexture(tex, id) then
+        tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        return (cand.spell and "spell " or "item ") .. tostring(cand.spell or cand.item) .. " file " .. id
+      end
+    end
+  end
+  return nil
+end
 W.STATUS = {
-  ok = "Interface\\FriendsFrame\\StatusIcon-Online",    -- green
-  warn = "Interface\\FriendsFrame\\StatusIcon-Away",    -- amber
-  off = "Interface\\FriendsFrame\\StatusIcon-Offline",  -- grey
+  -- Prefer the exact textures Blizzard's own friends list uses on this client (its globals),
+  -- so we never load a file the game itself does not. The online dot is proven on screen;
+  -- away/offline fall back to the online file tinted when the globals are absent.
+  ok = FRIENDS_TEXTURE_ONLINE or "Interface\\FriendsFrame\\StatusIcon-Online",
+  warn = FRIENDS_TEXTURE_AFK,
+  off = FRIENDS_TEXTURE_OFFLINE,
 }
 
 local TOOLTIP_BACKDROP = {
@@ -89,14 +153,25 @@ function W.Dot(parent, size, layer)
 end
 
 --- The friends-list status dot, 14px by default. dot:SetState("ok" | "warn" | "off") picks
---- green, amber or grey; the art carries its own colour, so it is never tinted.
+--- green, amber or grey; the art carries its own colour, so it is never tinted. The UI only
+--- shows "ok" and "off": the amber away icon reads as a clock and confused players.
 function W.StatusDot(parent, size, layer)
   local tex = parent:CreateTexture(nil, layer or "ARTWORK")
   tex:SetSize(size or 14, size or 14)
   function tex:SetState(state)
     if self.innlightState == state then return end
     self.innlightState = state
-    self:SetTexture(W.STATUS[state] or W.STATUS.off)
+    local file = W.STATUS[state]
+    if file then
+      self:SetTexture(file)
+      self:SetVertexColor(1, 1, 1, 1)
+      pcall(self.SetDesaturated, self, false)
+    else
+      -- No Blizzard-provided file for this state: reuse the proven online dot, recoloured.
+      self:SetTexture(W.STATUS.ok)
+      pcall(self.SetDesaturated, self, true)
+      if state == "warn" then self:SetVertexColor(1, 0.75, 0.25, 1) else self:SetVertexColor(0.55, 0.55, 0.6, 1) end
+    end
   end
   tex:SetState("off")
   return tex
@@ -104,13 +179,34 @@ end
 
 --- A class icon from the character-create sheet, 14px by default. icon:SetClass(classFile)
 --- shows it, or hides it when the class has no coordinates; returns whether it is shown.
+-- Class icons come from Blizzard's class atlases (what the group finder and character
+-- frames draw on this client), validated before use. The old character-create sheet is a
+-- raw file path and is only used when the game exposes CLASS_ICON_TCOORDS for it AND no
+-- atlas exists, i.e. on clients that still ship it.
+local function ClassAtlasName(classFile)
+  if type(GetClassAtlas) == "function" then
+    local ok, name = pcall(GetClassAtlas, classFile)
+    if ok and type(name) == "string" then return name end
+  end
+  return "classicon-" .. string.lower(classFile)
+end
+
 function W.ClassIcon(parent, size, layer)
   local tex = parent:CreateTexture(nil, layer or "ARTWORK")
   tex:SetSize(size or 14, size or 14)
-  W.SetSmoothTexture(tex, W.CLASS_ICONS)
   function tex:SetClass(classFile)
-    local coords = classFile and type(CLASS_ICON_TCOORDS) == "table" and CLASS_ICON_TCOORDS[classFile]
-    if type(coords) == "table" and coords[4] then
+    if type(classFile) ~= "string" then self:Hide() return false end
+    local atlas = ClassAtlasName(classFile)
+    if C_Texture and C_Texture.GetAtlasInfo and select(2, pcall(C_Texture.GetAtlasInfo, atlas)) then
+      if pcall(self.SetAtlas, self, atlas) then
+        self:SetTexCoord(0, 1, 0, 1)
+        self:Show()
+        return true
+      end
+    end
+    local coords = type(CLASS_ICON_TCOORDS) == "table" and CLASS_ICON_TCOORDS[classFile]
+    if type(coords) == "table" and coords[4] and W.ALLOW_CLASS_SHEET then
+      W.SetSmoothTexture(self, W.CLASS_ICONS)
       self:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
       self:Show()
       return true
@@ -120,6 +216,250 @@ function W.ClassIcon(parent, size, layer)
   end
   tex:Hide()
   return tex
+end
+
+--- Where a destination's players come from: "net" (all listed on the network), "scan" (all
+--- seen by /who) or "mixed". NS.Model.SourceSummary when Core has it, else counted here.
+function W.SourceSummary(dest)
+  if type(dest) ~= "table" then return "net" end
+  if NS.Model and type(NS.Model.SourceSummary) == "function" then
+    local ok, summary = pcall(NS.Model.SourceSummary, dest)
+    if ok and (summary == "net" or summary == "scan" or summary == "mixed") then return summary end
+  end
+  local net, scan = 0, 0
+  for _, h in ipairs(dest.hosts or {}) do
+    if h.source == "scan" then scan = scan + 1 else net = net + 1 end
+  end
+  if scan > 0 then return net > 0 and "mixed" or "scan" end
+  return "net"
+end
+
+--- A zone's settlements, { { name, x, y, city }, ... }: NS.SettlementsByZone(zoneID) when
+--- Core has it, else the data table matched through NS.Maps.ZoneID. {} when it has none.
+--- The list may be shared: copy it before sorting.
+function W.Towns(zoneID)
+  if not zoneID then return {} end
+  if type(NS.SettlementsByZone) == "function" then
+    local ok, list = pcall(NS.SettlementsByZone, zoneID)
+    return (ok and type(list) == "table") and list or {}
+  end
+  if not NS.Maps or type(NS.Maps.ZoneID) ~= "function" then return {} end
+  for zoneKey, towns in pairs(NS.Settlements or {}) do
+    if type(towns) == "table" and NS.Maps.ZoneID(zoneKey) == zoneID then return towns end
+  end
+  return {}
+end
+
+--- The settlement named `name` in the zone ({ name, x, y, city }), or nil.
+function W.TownEntry(zoneID, name)
+  if type(name) ~= "string" then return nil end
+  for _, t in ipairs(W.Towns(zoneID)) do
+    if type(t) == "table" and t.name == name then return t end
+  end
+  return nil
+end
+
+--- True for a capital's zone: one destination, the city itself.
+function W.IsCityZone(zoneID)
+  for _, t in ipairs(W.Towns(zoneID)) do
+    if type(t) == "table" and t.city then return true end
+  end
+  return false
+end
+
+--- The town a search of `dest` looks for by name: a town destination outside the capitals
+--- (level "town", not dest.city). nil when the search covers the whole zone.
+function W.SearchTown(dest)
+  if type(dest) ~= "table" or dest.level ~= "town" or dest.city then return nil end
+  if type(dest.town) ~= "string" or dest.town == "" then return nil end
+  return dest.town
+end
+
+--- The town a search status (NS.Scan.Status) looked for by name, or nil for a whole-zone
+--- search: a capital's city (Core keeps its name) counts as its whole zone.
+function W.StatusTown(status)
+  local town = type(status) == "table" and status.townName or nil
+  if type(town) ~= "string" or town == "" then return nil end
+  local entry = W.TownEntry(status.zoneID, town)
+  if entry and entry.city then return nil end
+  return town
+end
+
+--- True when `status` (NS.Scan.Status) is about the search `dest`'s Search button sends:
+--- same map, and the same town (or both whole-zone).
+function W.IsSearchOf(status, dest)
+  if type(status) ~= "table" or type(dest) ~= "table" or not dest.mapID then return false end
+  return status.zoneID == dest.mapID and W.StatusTown(status) == W.SearchTown(dest)
+end
+
+-- Search plans ------------------------------------------------------------------------------
+-- A pick in the search box makes a plan (NS.Model.SearchPlan): one step for a town or a
+-- capital, the capitals, towns and the zone itself for a zone. The UI walks it one click at
+-- a time (every /who needs its own click or key press). Every Core call is guarded.
+
+local function ModelCall(name, ...)
+  local fn = NS.Model and NS.Model[name]
+  if type(fn) ~= "function" then return false end
+  local ok, a, b = pcall(fn, ...)
+  if not ok then return false end
+  return true, a, b
+end
+
+-- Index of `step` in `plan.steps`, by identity, else by key.
+local function StepIndex(plan, step)
+  for i, s in ipairs(plan.steps) do
+    if s == step or (s.key ~= nil and s.key == step.key) then return i end
+  end
+  return nil
+end
+
+-- "zoneID/town" naming the plan, so a restart outlives Core handing out a fresh table.
+local function PlanSig(plan)
+  return tostring(plan.zoneID) .. "/" .. tostring(plan.townName or "")
+end
+
+--- A new plan for a place (NS.Model.SearchPlan), or nil when Core has none or cannot make one.
+function W.MakePlan(zoneID, townName)
+  local ok, plan = ModelCall("SearchPlan", zoneID, townName)
+  if ok and type(plan) == "table" and type(plan.steps) == "table" and #plan.steps > 0 then return plan end
+  return nil
+end
+
+--- The current search plan (NS.Model.GetCurrentSearch), or nil.
+function W.CurrentPlan()
+  local ok, plan = ModelCall("GetCurrentSearch")
+  if ok and type(plan) == "table" and type(plan.steps) == "table" and #plan.steps > 0 then return plan end
+  return nil
+end
+
+--- Makes `plan` the current search (nil clears it). False when Core cannot.
+function W.SetPlan(plan)
+  return (ModelCall("SetCurrentSearch", plan))
+end
+
+--- { searchedAt, count, online, scanned, capped } for a step ({} when unknown).
+function W.StepStatus(step)
+  local ok, status = ModelCall("StepStatus", step)
+  return (ok and type(status) == "table") and status or {}
+end
+
+--- True when `dest` is the destination of plan step `step`.
+function W.StepMatches(step, dest)
+  if type(step) ~= "table" or type(dest) ~= "table" then return false end
+  if step.key ~= nil and step.key == dest.key then return true end
+  if step.zoneID ~= dest.mapID then return false end
+  if step.kind == "zone" then return dest.level == "zone" end
+  if step.kind == "capital" then return dest.city and true or false end
+  return dest.level == "town" and not dest.city and step.townName == dest.town
+end
+
+--- The step of `plan` whose destination is `dest`, and its index, or nil.
+function W.PlanStepFor(plan, dest)
+  if type(plan) ~= "table" or type(dest) ~= "table" then return nil end
+  for i, step in ipairs(plan.steps) do
+    if W.StepMatches(step, dest) then return step, i end
+  end
+  return nil
+end
+
+--- True when destination `dest` belongs to the current search (Core's
+--- NS.Model.InCurrentSearch on its key, else matched against the plan's steps).
+function W.InCurrentSearch(dest)
+  if type(dest) ~= "table" then return false end
+  local ok, inside = ModelCall("InCurrentSearch", dest.key)
+  if ok then return inside and true or false end
+  return W.PlanStepFor(W.CurrentPlan(), dest) ~= nil
+end
+
+-- After "Search again": the plan restarts from step 1 and a step counts as done only when it
+-- was searched since. { sig, at } or nil.
+local restart = nil
+
+--- Restarts `plan` from its first step (the Search button's "Search again").
+function W.RestartPlan(plan)
+  restart = type(plan) == "table" and { sig = PlanSig(plan), at = time() } or nil
+end
+
+--- Forgets any restart (a new pick starts its plan afresh).
+function W.ClearRestart()
+  restart = nil
+end
+
+--- The next step of `plan` to search and its index (1-based), or nil when every step is
+--- done: NS.Model.NextStep, or after a restart the first step not searched since.
+function W.PlanNext(plan)
+  if type(plan) ~= "table" or type(plan.steps) ~= "table" then return nil end
+  if restart and restart.sig == PlanSig(plan) then
+    for i, step in ipairs(plan.steps) do
+      local status = W.StepStatus(step)
+      local at = tonumber(status.searchedAt)
+      -- A search that got no answer (timedOut) is not done.
+      if not at or at < restart.at or status.timedOut then return step, i end
+    end
+    return nil
+  end
+  local ok, step, index = ModelCall("NextStep", plan)
+  if ok then
+    if type(step) ~= "table" then return nil end
+    return step, tonumber(index) or StepIndex(plan, step) or 1
+  end
+  for i, step2 in ipairs(plan.steps) do
+    local status = W.StepStatus(step2)
+    if not status.searchedAt or status.timedOut then return step2, i end
+  end
+  return nil
+end
+
+--- Sends the /who for one step (NS.Model.RunStep, else NS.Scan.Request). MUST run inside
+--- the click or key press. Returns ok, why.
+function W.RunStep(step)
+  if type(step) ~= "table" then return false, "nostep" end
+  local ok, sent, why = ModelCall("RunStep", step)
+  if ok then return sent, why end
+  if NS.Model and type(NS.Model.RunStep) == "function" then return false, "error" end
+  if NS.Scan and type(NS.Scan.Request) == "function" then
+    return NS.Scan.Request(step.zoneID, step.kind == "town" and step.townName or nil)
+  end
+  return false, "noapi"
+end
+
+--- The destination of a step: the stored one, else NS.Model.EnsureZone / EnsureTown (made
+--- empty and transient when nobody is known there). nil when Core cannot make one.
+function W.StepDestination(step)
+  if type(step) ~= "table" then return nil end
+  local dests = (NS.Model and NS.Model.destinations) or {}
+  if step.key ~= nil and dests[step.key] then return dests[step.key] end
+  local ok, dest
+  if step.kind == "zone" or not step.townName then
+    ok, dest = ModelCall("EnsureZone", step.zoneID)
+  else
+    ok, dest = ModelCall("EnsureTown", step.zoneID, step.townName)
+  end
+  return (ok and type(dest) == "table" and dest.key) and dest or nil
+end
+
+--- Opens a step's destination: kept through rebuilds (NS.Model.keepKey), selected
+--- (SELECT_DESTINATION) and shown on the map; a SELECT_ZONE placeholder when Core cannot
+--- make it. Returns the destination, or nil.
+function W.SelectStep(step, zoneName)
+  if type(step) ~= "table" then return nil end
+  local dest = W.StepDestination(step)
+  if dest then
+    if NS.Model then NS.Model.keepKey = dest.key end
+    NS.Events:Fire("SELECT_DESTINATION", dest.key, dest)
+    if NS.MapView and NS.MapView.ShowDestination then NS.MapView:ShowDestination(dest) end
+  else
+    NS.Events:Fire("SELECT_ZONE", step.zoneID, zoneName or step.label, step.townName)
+  end
+  return dest
+end
+
+--- True when a /who can go out now (no search running, no cooldown).
+function W.SearchFree()
+  if not NS.Scan or type(NS.Scan.Status) ~= "function" then return false end
+  local ok, status = pcall(NS.Scan.Status)
+  if not ok or type(status) ~= "table" then return false end
+  return not status.busy and (tonumber(status.cooldown) or 0) <= 0
 end
 
 --- Quest-log row highlight under a row; W.SetRowState shows it for hover/selection.
@@ -215,9 +555,109 @@ function W.IconButton(parent, texturePath, size)
   return btn
 end
 
+-- The common hover: the white square at 18%, additive (always loadable, never a file path).
+local function HoverSquare(btn)
+  local hl = btn:CreateTexture(nil, "HIGHLIGHT")
+  hl:SetAllPoints(btn)
+  hl:SetTexture(W.WHITE8X8)
+  hl:SetVertexColor(1, 1, 1, 0.18)
+  pcall(hl.SetBlendMode, hl, "ADD")
+  return hl
+end
+
+-- True when `btn` already draws something on mouse-over (its highlight texture, or a
+-- texture in its HIGHLIGHT layer).
+local function HasHighlight(btn)
+  if type(btn.GetHighlightTexture) == "function" then
+    local ok, tex = pcall(btn.GetHighlightTexture, btn)
+    if ok and tex then return true end
+  end
+  for _, region in ipairs({ btn:GetRegions() }) do
+    if region.IsObjectType and region:IsObjectType("Texture") then
+      local ok, layer = pcall(region.GetDrawLayer, region)
+      if ok and layer == "HIGHLIGHT" then return true end
+    end
+  end
+  return false
+end
+
+--- Gives `btn` a centred GameFontNormal glyph (e.g. "v") that dips 1px while pressed, and
+--- the white-square hover unless it already has a highlight. No border, no backdrop.
+function W.AddGlyph(btn, glyph)
+  local fs = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  fs:SetPoint("CENTER", btn, "CENTER", 0, 0)
+  fs:SetText(glyph or "v")
+  btn.glyph = fs
+  if not HasHighlight(btn) then HoverSquare(btn) end
+  btn:HookScript("OnMouseDown", function(self)
+    self.glyph:SetPoint("CENTER", self, "CENTER", 1, -1)
+  end)
+  btn:HookScript("OnMouseUp", function(self)
+    self.glyph:SetPoint("CENTER", self, "CENTER", 0, 0)
+  end)
+  return fs
+end
+
+--- A borderless button that is only a glyph (GameFontNormal) with the white-square hover.
+function W.GlyphButton(parent, glyph, width, height)
+  local btn = CreateFrame("Button", nil, parent)
+  btn:SetSize(width or 24, height or 24)
+  btn:RegisterForClicks("LeftButtonUp")
+  W.AddGlyph(btn, glyph)
+  return btn
+end
+
+--- A square action icon (host rows), 20px by default: the icon cropped to 0.08-0.92 inside a
+--- 1px border (WHITE8x8 at 20% black), with the common additive mouse-over glow and a darker
+--- icon while pressed. btn:SetDimmed(on) desaturates it at 40% alpha; the mouse stays on, so
+--- its tooltip can still say why.
+function W.SquareIcon(parent, texturePath, size)
+  size = size or 20
+  local btn = CreateFrame("Button", nil, parent)
+  btn:SetSize(size, size)
+  btn:RegisterForClicks("LeftButtonUp")
+
+  local border = btn:CreateTexture(nil, "BACKGROUND")
+  border:SetTexture(W.WHITE8X8)
+  border:SetVertexColor(0, 0, 0, 0.2)
+  border:SetAllPoints(btn)
+
+  local icon = btn:CreateTexture(nil, "ARTWORK")
+  icon:SetPoint("TOPLEFT", btn, "TOPLEFT", 1, -1)
+  icon:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -1, 1)
+  btn.icon = icon
+  local resolved = W.ApplyIconSpec(icon, texturePath)
+  if type(texturePath) == "table" then
+    W.ResolvedIcons[texturePath.label or "?"] = resolved or "label"
+    if not resolved then
+      icon:Hide()
+      btn.label = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+      btn.label:SetPoint("CENTER")
+      btn.label:SetText(texturePath.label or "?")
+    end
+  end
+
+  -- Hover glow from the white square (always loadable) instead of a raw file path.
+  HoverSquare(btn)
+
+  btn:HookScript("OnMouseDown", function(self)
+    if not self.dimmed then self.icon:SetVertexColor(0.7, 0.7, 0.7, 1) end
+  end)
+  btn:HookScript("OnMouseUp", function(self) self.icon:SetVertexColor(1, 1, 1, 1) end)
+
+  function btn:SetDimmed(on)
+    self.dimmed = on and true or false
+    pcall(self.icon.SetDesaturated, self.icon, self.dimmed)
+    self:SetAlpha(self.dimmed and 0.4 or 1)
+  end
+
+  return btn
+end
+
 --- UICheckButtonTemplate with our own GameFontHighlight label (clickable too).
---- Set cb.OnValueChanged = function(on) end; cb:SetValue(on) never fires it.
-function W.Check(parent, label)
+--- Set cb.OnValueChanged = function(on) end; cb:SetValue(on) never fires it. With
+--- `wrapWidth` the label wraps onto more lines at that width.
+function W.Check(parent, label, wrapWidth)
   local cb, template = W.Make("CheckButton", parent, nil, "UICheckButtonTemplate")
   cb:SetSize(24, 24)
   if not template then
@@ -235,8 +675,14 @@ function W.Check(parent, label)
 
   cb.label = W.Text(cb, "GameFontHighlight")
   cb.label:SetPoint("LEFT", cb, "RIGHT", 2, 1)
+  if wrapWidth then
+    cb.label:SetWidth(wrapWidth)
+    cb.label:SetWordWrap(true)
+  end
   cb.label:SetText(label or "")
-  cb:SetHitRectInsets(0, -(cb.label:GetStringWidth() + 6), 0, 0)
+  local labelWidth = cb.label:GetStringWidth() or 0
+  if wrapWidth then labelWidth = math.min(labelWidth, wrapWidth) end
+  cb:SetHitRectInsets(0, -(labelWidth + 6), 0, 0)
 
   cb:SetScript("OnClick", function(self)
     local on = self:GetChecked() and true or false
@@ -464,4 +910,106 @@ function W.ScrollArea(parent, name)
   end
 
   return area
+end
+
+-- Map reveal tiles ------------------------------------------------------------------------------
+-- The base map art is the undiscovered look; discovered areas are overlay pieces drawn on
+-- top. Core's NS.Reveal hands the UI every piece of a map (what this character explored and
+-- the static data for the rest) already cut into tiles; the UI only draws them. Without it
+-- (Core not loaded yet) the pieces the game reports as explored are cut here and nothing
+-- else is drawn. A tile spec is { fileID, x, y, pixelW, pixelH, fileW, fileH }: its top-left
+-- corner in art-layer pixels, the size it is drawn at and the size of the file holding it.
+
+local REVEAL_CELL = 256 -- overlay files cover at most 256x256 px of the art layer
+
+-- The file a tile `px` wide lives in is padded up to a power of two, 16 px at the least.
+local function PaddedFileSize(px)
+  local size = 16
+  while size < px do size = size + size end
+  return size
+end
+
+--- Cuts one piece { x, y, w, h, ids } into tile specs: REVEAL_CELL squares from its top-left
+--- corner, the last row and column trimmed to what remains, ids listed row by row.
+function W.CutRevealPiece(piece)
+  local specs = {}
+  if type(piece) ~= "table" or type(piece.ids) ~= "table" then return specs end
+  local px, py = tonumber(piece.x), tonumber(piece.y)
+  local width, height = tonumber(piece.w), tonumber(piece.h)
+  if not (px and py and width and height) or width <= 0 or height <= 0 then return specs end
+  local n = 0
+  local top = 0
+  while top < height do
+    local drawH = math.min(REVEAL_CELL, height - top)
+    local left = 0
+    while left < width do
+      n = n + 1
+      local drawW = math.min(REVEAL_CELL, width - left)
+      local fileID = tonumber(piece.ids[n])
+      if fileID then
+        specs[#specs + 1] = {
+          fileID = fileID, x = px + left, y = py + top, pixelW = drawW, pixelH = drawH,
+          fileW = PaddedFileSize(drawW), fileH = PaddedFileSize(drawH),
+        }
+      end
+      left = left + REVEAL_CELL
+    end
+    top = top + REVEAL_CELL
+  end
+  return specs
+end
+
+-- Only what the game says this character explored (the stand-in while NS.Reveal is absent).
+local function ExploredTiles(mapID, out)
+  local api = C_MapExplorationInfo
+  if not api or type(api.GetExploredMapTextures) ~= "function" then return end
+  local ok, pieces = pcall(api.GetExploredMapTextures, mapID)
+  if not ok or type(pieces) ~= "table" then return end
+  for _, info in ipairs(pieces) do
+    if type(info) == "table" and not info.isShownByMouseOver then
+      local tiles = W.CutRevealPiece({ x = info.offsetX, y = info.offsetY, w = info.textureWidth,
+        h = info.textureHeight, ids = info.fileDataIDs })
+      for _, spec in ipairs(tiles) do out[#out + 1] = spec end
+    end
+  end
+end
+
+--- Every reveal tile spec for `mapID`: NS.Reveal.Pieces + NS.Reveal.TileSpecs when Core has
+--- them, else the explored pieces only.
+function W.RevealTiles(mapID)
+  local out = {}
+  if not mapID then return out end
+  local R = NS.Reveal
+  if type(R) == "table" and type(R.Pieces) == "function" and type(R.TileSpecs) == "function" then
+    local ok, pieces = pcall(R.Pieces, mapID)
+    if not ok or type(pieces) ~= "table" then return out end
+    for _, piece in ipairs(pieces) do
+      local okTiles, tiles = pcall(R.TileSpecs, piece)
+      if okTiles and type(tiles) == "table" then
+        for _, spec in ipairs(tiles) do out[#out + 1] = spec end
+      end
+    end
+    return out
+  end
+  ExploredTiles(mapID, out)
+  return out
+end
+
+--- Draws tile `spec` with `tex` on `layer` (art-layer pixel space). False on a bad spec.
+function W.PlaceRevealTile(tex, layer, spec)
+  local fileID = type(spec) == "table" and tonumber(spec.fileID)
+  if fileID and W.BAD_FILE_IDS[fileID] then fileID = nil end -- never load a known-bad file
+  local x, y = fileID and tonumber(spec.x), fileID and tonumber(spec.y)
+  local w, h = fileID and tonumber(spec.pixelW), fileID and tonumber(spec.pixelH)
+  if not (fileID and x and y and w and h) or w <= 0 or h <= 0 then
+    tex:Hide()
+    return false
+  end
+  local fw, fh = tonumber(spec.fileW) or w, tonumber(spec.fileH) or h
+  tex:SetSize(w, h)
+  tex:SetTexCoord(0, math.min(1, w / fw), 0, math.min(1, h / fh))
+  tex:ClearAllPoints()
+  tex:SetPoint("TOPLEFT", layer, "TOPLEFT", x, -y)
+  tex:SetShown(W.SetSmoothTexture(tex, fileID))
+  return true
 end

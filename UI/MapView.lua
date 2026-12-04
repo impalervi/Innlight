@@ -21,6 +21,11 @@ end
 
 local selectedKey = nil
 local activePins = {}
+-- Set when the pins are out of date because the map was not visible (window closed, or the
+-- compact layout); the next show redraws them.
+local pinsDirty = false
+-- A zone asked for while the map was not visible: opened when it shows again.
+local pendingMapID = nil
 local fallback = { tiles = {}, pins = {}, selfPin = nil, frame = nil, mapID = nil }
 
 -- Forward declarations so the fallback-engine helpers below can call each other
@@ -32,6 +37,55 @@ local GLOW_SELECTED, GLOW_HOVER = 0.45, 0.2
 
 local function ApplyGlow(pin, on)
   if pin and pin.Glow then pin.Glow:SetAlpha(on and GLOW_SELECTED or 0) end
+end
+
+-- Who is at a destination: players listed on the Liminal Network (every host that did not
+-- come from a /who, as NS.Model.SourceSummary counts them) and players only seen by a scan.
+-- An aggregate pin holds every host of its zone, so its counts are the zone's sums.
+local function HostCounts(dest)
+  local net, scan = 0, 0
+  local hosts = type(dest) == "table" and type(dest.hosts) == "table" and dest.hosts or {}
+  for _, h in ipairs(hosts) do
+    if type(h) == "table" and h.source == "scan" then scan = scan + 1 else net = net + 1 end
+  end
+  return net, scan
+end
+
+-- True when the latest search of `dest`'s place saw more players than it kept (the server's
+-- /who cap, or the NS.SCAN_MAX cut): its scanned count is then a floor ("20+ scanned"). An
+-- aggregate pin carries the answer for its zone (ComputeVisiblePins).
+local function ScanCapped(dest)
+  if type(dest) ~= "table" then return false end
+  if dest.isAggregate then return dest.capped == true end
+  if not dest.mapID or not NS.Model or type(NS.Model.ScanInfo) ~= "function" then return false end
+  local W = NS.Widgets
+  local town = W and type(W.SearchTown) == "function" and W.SearchTown(dest) or nil
+  local ok, at, count, capped, found = pcall(NS.Model.ScanInfo, dest.mapID, town)
+  if not ok or not at then return false end
+  return capped == true or (tonumber(found) or 0) > (tonumber(count) or 0)
+end
+
+-- The disc of a place where only scanned players are known: lit (the white disc tinted to
+-- this) with a small "people" glyph, the first of these atlases the client has (validated
+-- by W.ApplyIconSpec through C_Texture.GetAtlasInfo); none resolving leaves the lit disc bare.
+local LIT_DISC = { 0.30, 0.32, 0.38 }
+local PEOPLE_GLYPH = {
+  { atlas = "socialqueuing-icon-group" },
+  { atlas = "groupfinder-icon-friend" },
+  { atlas = "UI-HUD-UnitFrame-Player-Group-FriendOnlineIcon" },
+}
+
+-- The map shown right now, in either engine.
+local function CurrentMapID()
+  local canvas = NS.MapView.canvas
+  if NS.MapView.engine == "canvas" and canvas then
+    if type(canvas.GetMapID) == "function" then
+      local ok, id = pcall(canvas.GetMapID, canvas)
+      if ok and id then return id end
+    end
+    return canvas.mapID
+  end
+  return fallback.mapID
 end
 
 -- Blizzard's pin frame-level manager hands out absolute levels that can sit below the
@@ -75,18 +129,47 @@ function InnlightPinMixin:StyleArt()
     local accent = NS.Theme.accent
     self.Glow:SetVertexColor(accent[1], accent[2], accent[3], 1)
   end
+  if self.Lit then
+    W.SetSmoothTexture(self.Lit, W.CIRCLE)
+    self.Lit:SetVertexColor(LIT_DISC[1], LIT_DISC[2], LIT_DISC[3], 1)
+  end
+  if self.Glyph then
+    self.hasGlyph = W.ApplyIconSpec(self.Glyph, PEOPLE_GLYPH) ~= nil
+    self.Glyph:Hide()
+  end
 end
 
---- Every pin is the same minimap-button circle with the host count on its disc: white
---- (GameFontHighlight) on town pins, gold (GameFontNormal) on zone-level and aggregate
---- pins. A place nobody is known at yet (the preview of a searched town) shows the bare disc.
+--- Every pin is the same minimap-button circle. Its disc says who is there:
+---  * anyone known there (network or scanned): a lit disc with a small "people" glyph, never
+---    a number (scan counts are only a floor; exact counts live in the tooltip); the small
+---    green dot on the ring's top-right says some of them are on the network;
+---  * nobody known yet (the preview of a searched town): the bare disc;
+---  * a suggestion pin (dest.suggestion: a place with nobody there yet): a gold "?" at alpha
+---    0.8, never the green dot.
+--- Aggregate pins follow the same rules with the sums of their zone.
 function InnlightPinMixin:SetArt(dest)
+  local suggestion = type(dest) == "table" and dest.suggestion == true
+  local net, scan = 0, 0
+  if not suggestion then net, scan = HostCounts(dest) end
+  -- Never a number on the disc: any place with players is lit and carries the people glyph;
+  -- the green dot says some of them are on the network; counts live in the tooltip.
+  local lit = (net + scan) > 0
+  if self.Network then self.Network:SetShown(net > 0) end
+  if self.Lit then self.Lit:SetShown(lit) end
+  if self.Glyph then self.Glyph:SetShown(lit and self.hasGlyph == true) end
   local label = self.Label
   if not label then return end
-  local n = #((dest and dest.hosts) or {})
+  if suggestion then
+    pcall(label.SetFontObject, label, "GameFontNormal")
+    label:SetText("?")
+    label:SetAlpha(0.8)
+    label:Show()
+    return
+  end
+  label:SetAlpha(1) -- pins are pooled: undo a previous suggestion's dimming
   local zone = dest and (dest.level == "zone" or dest.isAggregate)
   pcall(label.SetFontObject, label, zone and "GameFontNormal" or "GameFontHighlight")
-  label:SetText(n > 0 and tostring(n) or "")
+  label:SetText("")
   label:Show()
 end
 
@@ -128,18 +211,31 @@ function InnlightPinMixin:OnMouseEnter()
     self.Glow:SetAlpha(GLOW_HOVER)
   end
   GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-  GameTooltip:SetText(self.dest.town, 1, 1, 1)
   local dim, text = NS.Theme.dim, NS.Theme.text
-  GameTooltip:AddLine(self.dest.zone, dim[1], dim[2], dim[3])
-  local hosts = self.dest.hosts or {}
-  local listed, scanned = 0, 0
-  for _, h in ipairs(hosts) do
-    if h.source == "scan" then scanned = scanned + 1 else listed = listed + 1 end
+  if self.dest.suggestion then
+    local town, zone = self.dest.town, self.dest.zone
+    local title = town or zone or "?"
+    if town and zone and zone ~= town then title = town .. " · " .. zone end
+    GameTooltip:SetText(title, 1, 1, 1)
+    GameTooltip:AddLine("Click to search for players here", dim[1], dim[2], dim[3])
+    GameTooltip:Show()
+    return
   end
+  GameTooltip:SetText(self.dest.town or self.dest.zone or "?", 1, 1, 1)
+  -- A zone-wide pin is named after its zone: say where it stands instead of repeating it.
+  if self.dest.level == "zone" and not self.dest.isAggregate then
+    GameTooltip:AddLine("Exact spot unknown", dim[1], dim[2], dim[3])
+  elseif self.dest.zone and self.dest.zone ~= self.dest.town then
+    GameTooltip:AddLine(self.dest.zone, dim[1], dim[2], dim[3])
+  end
+  local hosts = self.dest.hosts or {}
+  local listed, scanned = HostCounts(self.dest)
   local parts = {}
-  if listed > 0 then parts[#parts + 1] = listed .. " listed" end
-  if scanned > 0 then parts[#parts + 1] = scanned .. " seen by /who" end
-  GameTooltip:AddLine(#parts > 0 and table.concat(parts, "  ·  ") or "No mages", text[1], text[2], text[3])
+  if listed > 0 then parts[#parts + 1] = listed .. " online" end
+  if scanned > 0 then
+    parts[#parts + 1] = scanned .. (ScanCapped(self.dest) and "+" or "") .. " scanned"
+  end
+  GameTooltip:AddLine(#parts > 0 and table.concat(parts, " · ") or "Nobody listed", text[1], text[2], text[3])
   for i = 1, math.min(6, #hosts) do
     local h = hosts[i]
     local c = NS.Platform.ClassColor(h.class)
@@ -153,29 +249,100 @@ function InnlightPinMixin:OnMouseLeave()
   if GameTooltip then GameTooltip:Hide() end
 end
 
+--- An aggregate pin (world / continent map) opens its zone. Any other pin selects its
+--- destination; on its own zone map (nothing left to zoom into) the same click also
+--- searches the place, like a pick from the search box: UI/ListView.lua handles
+--- SEARCH_REQUESTED synchronously, so the /who still runs inside this hardware event.
+--- A suggestion pin searches its town straight away (a capital by its zone), on any map.
 function InnlightPinMixin:OnClick(button)
-  if button ~= "LeftButton" or not self.dest then return end
-  if self.dest.isAggregate then
-    if NS.MapView.canvas and type(NS.MapView.canvas.SetMapID) == "function" then
-      pcall(NS.MapView.canvas.SetMapID, NS.MapView.canvas, self.dest.mapID)
-    end
-  else
-    NS.Events:Fire("SELECT_DESTINATION", self.dest.key)
+  local dest = self.dest
+  if button ~= "LeftButton" or not dest then return end
+  if dest.suggestion then
+    local town = dest.town
+    if dest.city then town = nil end
+    NS.Events:Fire("SEARCH_REQUESTED", dest.zoneID, town)
+    return
   end
+  if dest.isAggregate then
+    -- A capital's disc on the world/continent map searches the city straight away, like the
+    -- "?" discs do: drilling into a city map is never what the player wants there.
+    local primary = NS.Model and NS.Model.PrimaryTown and NS.Model.PrimaryTown(dest.mapID)
+    if primary and primary.city then
+      NS.Events:Fire("SEARCH_REQUESTED", dest.mapID, nil)
+      return
+    end
+    if NS.MapView.engine == "canvas" and NS.MapView.canvas and type(NS.MapView.canvas.SetMapID) == "function" then
+      pcall(NS.MapView.canvas.SetMapID, NS.MapView.canvas, dest.mapID)
+    elseif NS.MapView.engine == "fallback" then
+      NS.MapView.ShowFallback(dest.mapID)
+    end
+    return
+  end
+  if dest.mapID ~= nil and dest.mapID == CurrentMapID() then
+    -- The search goes out first, before anything else reacts to the click; the pick then
+    -- opens the place itself (its first search step).
+    NS.Events:Fire("SEARCH_REQUESTED", dest.mapID,
+      (dest.level == "town" and not dest.city) and dest.town or nil, dest.key)
+    return
+  end
+  NS.Events:Fire("SELECT_DESTINATION", dest.key)
+end
+
+-- The self pin answers hover only: clicks fall through to the map (and it sits below the
+-- destination pins), so it never takes a click meant for them.
+local function SelfPinMouse(pin)
+  local okMotion = pcall(pin.SetMouseMotionEnabled, pin, true)
+  local okClick = pcall(pin.SetMouseClickEnabled, pin, false)
+  if not (okMotion and okClick) then pcall(pin.EnableMouse, pin, true) end
 end
 
 function InnlightSelfPinMixin:OnLoad()
-  -- constant-size dot, no interaction; sits below destination pins.
+  -- constant-size dot with a hover tooltip; sits below destination pins.
   if self.innlightLoadedOnce then return end
   self.innlightLoadedOnce = true
   pcall(self.UseFrameLevelType, self, "PIN_FRAME_LEVEL_INNLIGHT_SELF")
+  self:SetScript("OnEnter", self.OnMouseEnter)
+  self:SetScript("OnLeave", self.OnMouseLeave)
+end
+
+-- GetZoneText / GetSubZoneText, readable and non-empty, else nil.
+local function PlaceText(fn)
+  if type(fn) ~= "function" then return nil end
+  local ok, text = pcall(fn)
+  if not ok then return nil end
+  return NS.Platform.ReadString(text)
+end
+
+function InnlightSelfPinMixin:OnMouseEnter()
+  if not GameTooltip then return end
+  GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+  GameTooltip:SetText("This is you!", 1, 1, 1)
+  local zone, sub = PlaceText(GetZoneText), PlaceText(GetSubZoneText)
+  local where = zone
+  if zone and sub and sub ~= zone then where = zone .. " · " .. sub end
+  where = where or sub
+  if where then
+    local dim = NS.Theme.dim
+    GameTooltip:AddLine(where, dim[1], dim[2], dim[3])
+  end
+  GameTooltip:Show()
+end
+
+function InnlightSelfPinMixin:OnMouseLeave()
+  if GameTooltip then GameTooltip:Hide() end
 end
 
 function InnlightSelfPinMixin:OnAcquired(_, px, py)
   pcall(self.OnLoad, self)
+  SelfPinMouse(self)
   PositionPin(self, px, py)
-  -- The friends-list "online" dot carries its own green; never tinted.
-  if self.Dot then self.Dot:SetVertexColor(1, 1, 1, 1) end
+  -- The friends-list "online" dot, greyed so the tint reads as the player's class colour.
+  if self.Dot then
+    pcall(self.Dot.SetDesaturated, self.Dot, true)
+    local _, classFile = UnitClass("player")
+    local c = NS.Platform.ClassColor(classFile)
+    self.Dot:SetVertexColor(c.r or 1, c.g or 1, c.b or 1, 1)
+  end
   RaisePin(self, 1)
 end
 
@@ -183,34 +350,125 @@ end
 -- Shared destination -> pin projection, used by both engines
 -- ---------------------------------------------------------------------------------------
 
+-- A zone opened from the search with nobody known there yet gets no pin: its spot is unknown.
+local function Pinned(dest)
+  return not (dest.transient and #(dest.hosts or {}) == 0)
+end
+
+-- ---- Suggestion pins: a "?" where nobody is known yet, one click searches the place ----
+-- They are plain tables (no key, never Model destinations) flagged `suggestion`; the
+-- mixin styles them and turns a click into SEARCH_REQUESTED.
+
+local MAP_TYPE = Enum and Enum.UIMapType or {}
+
+local function ZoneName(zoneID)
+  local entry = NS.Maps.byID and NS.Maps.byID[zoneID]
+  if entry and entry.name then return entry.name end
+  if C_Map and C_Map.GetMapInfo then
+    local ok, info = pcall(C_Map.GetMapInfo, zoneID)
+    if ok and info and info.name then return info.name end
+  end
+  return nil
+end
+
+local function Suggestion(zoneID, zoneName, settlement, x, y)
+  return {
+    dest = {
+      suggestion = true, zoneID = zoneID, zone = zoneName, town = settlement.name,
+      city = settlement.city and true or nil, mapID = zoneID, level = "town",
+      x = settlement.x, y = settlement.y, hosts = {},
+    },
+    x = x, y = y,
+  }
+end
+
+local function OnMap(x, y)
+  return x and y and x >= 0 and x <= 1 and y >= 0 and y <= 1
+end
+
+-- Zone map: a "?" on every settlement that has no pin of its own. Nothing in a capital zone
+-- (its city disc, if anyone is there, is the whole zone).
+local function AddZoneSuggestions(toMapID, out)
+  local zoneID, zoneName = NS.Maps.ZoneFromMap(toMapID)
+  zoneID = zoneID or toMapID
+  local list = NS.SettlementsByZone(zoneID)
+  if not list then return end
+  for _, s in ipairs(list) do
+    if s.city then return end
+  end
+  zoneName = ZoneName(zoneID) or zoneName or "?"
+
+  local taken = {}
+  for _, dest in pairs(NS.Model.destinations) do
+    if Pinned(dest) and dest.mapID == zoneID and type(dest.town) == "string" then
+      taken[dest.town:lower()] = true
+    end
+  end
+  for _, s in ipairs(list) do
+    if type(s.name) == "string" and type(s.x) == "number" and type(s.y) == "number"
+        and not taken[s.name:lower()] then
+      local px, py = NS.Maps.Project(zoneID, s.x, s.y, toMapID)
+      if OnMap(px, py) then out[#out + 1] = Suggestion(zoneID, zoneName, s, px, py) end
+    end
+  end
+end
+
+-- Continent / world map: a "?" at the centre of every zone (and capital zone) under it
+-- that has a primary town and no aggregate pin. On the world map that is every continent's
+-- zones whose centre projects onto it. `occupied` is the aggregate pins' zone set.
+local function AddOverviewSuggestions(toMapID, isWorld, occupied, out)
+  if not NS.Model.PrimaryTown then return end
+  for zoneID, entry in pairs(NS.Maps.byID or {}) do
+    local under = (isWorld and entry.continent ~= nil) or entry.continent == toMapID
+    if under and not occupied[zoneID] then
+      local zoneLike = entry.mapType == MAP_TYPE.Zone or entry.mapType == MAP_TYPE.Micro
+      local town = zoneLike and NS.Model.PrimaryTown(zoneID) or nil
+      -- Depth 1 zones, plus capitals that sit inside a zone (deeper in the tree).
+      if town and type(town.name) == "string" and (entry.depth == 1 or town.city) then
+        local cx, cy = NS.Maps.ZoneCenter(zoneID, toMapID)
+        if OnMap(cx, cy) then
+          out[#out + 1] = Suggestion(zoneID, entry.name, town, cx, cy)
+        end
+      end
+    end
+  end
+end
+
 ComputeVisiblePins = function(toMapID)
   local mapType = NS.Maps.MapType(toMapID)
-  local worldType = Enum and Enum.UIMapType and Enum.UIMapType.World
-  local continentType = Enum and Enum.UIMapType and Enum.UIMapType.Continent
+  local worldType = MAP_TYPE.World
+  local continentType = MAP_TYPE.Continent
   local aggregated = mapType ~= nil and (mapType == worldType or mapType == continentType)
   local out = {}
 
   if aggregated then
     local perZone = {}
     for _, dest in pairs(NS.Model.destinations) do
-      local entry = perZone[dest.mapID]
-      if not entry then
-        entry = { town = dest.zone, zone = dest.zone, mapID = dest.mapID, level = "zone", isAggregate = true, hosts = {} }
-        perZone[dest.mapID] = entry
-      end
-      for _, h in ipairs(dest.hosts) do
-        table.insert(entry.hosts, h)
+      if Pinned(dest) then
+        local entry = perZone[dest.mapID]
+        if not entry then
+          entry = { town = dest.zone, zone = dest.zone, mapID = dest.mapID, level = "zone", isAggregate = true, hosts = {} }
+          perZone[dest.mapID] = entry
+        end
+        if ScanCapped(dest) then entry.capped = true end
+        for _, h in ipairs(dest.hosts) do
+          table.insert(entry.hosts, h)
+        end
       end
     end
     for zoneID, entry in pairs(perZone) do
       local cx, cy = NS.Maps.ZoneCenter(zoneID, toMapID)
       if cx and cy then table.insert(out, { dest = entry, x = cx, y = cy }) end
     end
+    AddOverviewSuggestions(toMapID, mapType == worldType, perZone, out)
   else
     for _, dest in pairs(NS.Model.destinations) do
-      local px, py = NS.Maps.Project(dest.mapID, dest.x, dest.y, toMapID)
-      if px and py then table.insert(out, { dest = dest, x = px, y = py }) end
+      if Pinned(dest) then
+        local px, py = NS.Maps.Project(dest.mapID, dest.x, dest.y, toMapID)
+        if px and py then table.insert(out, { dest = dest, x = px, y = py }) end
+      end
     end
+    AddZoneSuggestions(toMapID, out)
   end
 
   return out
@@ -240,6 +498,7 @@ function provider:OnShow()
   if NS.MapView.RefreshReveal then NS.MapView.RefreshReveal(map) end
   local sc = map and map.ScrollContainer
   if sc and type(sc.MarkCanvasDirty) == "function" then pcall(sc.MarkCanvasDirty, sc) end
+  if pinsDirty then pcall(self.RefreshAllData, self) end
 end
 
 function provider:RemoveAllData()
@@ -252,6 +511,7 @@ function provider:RemoveAllData()
 end
 
 function provider:RefreshAllData()
+  pinsDirty = false
   self:RemoveAllData()
   local map = self:GetMap()
   if not map or type(map.GetMapID) ~= "function" then return end
@@ -377,6 +637,11 @@ end
 
 FallbackRefresh = function()
   if not fallback.frame or not fallback.mapID then return end
+  if not fallback.frame:IsVisible() then
+    pinsDirty = true
+    return
+  end
+  pinsDirty = false
   FallbackDrawTiles(fallback.mapID)
 
   local pins = ComputeVisiblePins(fallback.mapID)
@@ -425,6 +690,9 @@ function NS.MapView.CreateFallback(parent)
   frame:SetAllPoints(parent)
   frame:EnableMouse(true)
   frame:SetScript("OnMouseUp", FallbackOnMapClick)
+  frame:SetScript("OnShow", function()
+    if pinsDirty then FallbackRefresh() end
+  end)
   fallback.frame = frame
   NS.MapView.ShowFallback(NS.Maps.WorldMapID())
   return frame
@@ -434,74 +702,26 @@ end
 -- Reveal layer: every zone drawn as discovered
 -- ---------------------------------------------------------------------------------------
 -- Blizzard's base art is the undiscovered look; discovered areas are separate overlay
--- pieces. The game only hands us the pieces this character explored
--- (C_MapExplorationInfo), so the rest come from Data/Reveal.lua (OpenMap, MIT), keyed by
--- the map's art id. Tiling follows Blizzard's MapExplorationPinMixin: 256px tiles, each
--- file padded to a power of two, row-major.
+-- pieces. W.RevealTiles hands over every piece of the map already cut into tiles (Core's
+-- NS.Reveal, else only what this character explored); this layer just draws them from a
+-- pool of textures.
 local reveal = { frame = nil, textures = {}, used = 0 }
-
-local function RevealTexture()
-  reveal.used = reveal.used + 1
-  local tex = reveal.textures[reveal.used]
-  if not tex then
-    tex = reveal.frame:CreateTexture(nil, "ARTWORK", nil, -1)
-    reveal.textures[reveal.used] = tex
-  end
-  return tex
-end
-
-local function PlaceRevealTiles(files, offsetX, offsetY, width, height)
-  local numWide, numTall = math.ceil(width / 256), math.ceil(height / 256)
-  for j = 1, numTall do
-    local pixelH = (j < numTall) and 256 or ((height % 256 == 0) and 256 or (height % 256))
-    local fileH = 16
-    while fileH < pixelH do fileH = fileH * 2 end
-    for k = 1, numWide do
-      local pixelW = (k < numWide) and 256 or ((width % 256 == 0) and 256 or (width % 256))
-      local fileW = 16
-      while fileW < pixelW do fileW = fileW * 2 end
-      local id = tonumber(files[(j - 1) * numWide + k])
-      if id then
-        local tex = RevealTexture()
-        tex:SetSize(pixelW, pixelH)
-        tex:SetTexCoord(0, pixelW / fileW, 0, pixelH / fileH)
-        tex:ClearAllPoints()
-        tex:SetPoint("TOPLEFT", reveal.frame, "TOPLEFT", offsetX + 256 * (k - 1), -(offsetY + 256 * (j - 1)))
-        local ok = pcall(tex.SetTexture, tex, id, nil, nil, "TRILINEAR")
-        if not ok then pcall(tex.SetTexture, tex, id) end
-        tex:Show()
-      end
-    end
-  end
-end
 
 local function RefreshReveal(canvas)
   if not reveal.frame or not canvas or not canvas.mapID then return end
-  for i = 1, reveal.used do reveal.textures[i]:Hide() end
-  reveal.used = 0
-
-  local mapID = canvas.mapID
-  local seen = {}
-  if C_MapExplorationInfo and C_MapExplorationInfo.GetExploredMapTextures then
-    local ok, explored = pcall(C_MapExplorationInfo.GetExploredMapTextures, mapID)
-    for _, info in ipairs((ok and explored) or {}) do
-      local key = info.textureWidth .. ":" .. info.textureHeight .. ":" .. info.offsetX .. ":" .. info.offsetY
-      seen[key] = true
-      if not info.isShownByMouseOver then
-        PlaceRevealTiles(info.fileDataIDs or {}, info.offsetX, info.offsetY, info.textureWidth, info.textureHeight)
-      end
+  local W = NS.Widgets
+  local used = 0
+  for _, spec in ipairs(W.RevealTiles(canvas.mapID)) do
+    local tex = reveal.textures[used + 1]
+    if not tex then
+      tex = reveal.frame:CreateTexture(nil, "ARTWORK", nil, -1)
+      reveal.textures[used + 1] = tex
     end
+    if W.PlaceRevealTile(tex, reveal.frame, spec) then used = used + 1 end
   end
-
-  local artID = C_Map and C_Map.GetMapArtID and select(2, pcall(C_Map.GetMapArtID, mapID))
-  local table_ = NS.MapReveal and artID and NS.MapReveal[artID]
-  for key, ids in pairs(table_ or {}) do
-    if not seen[key] then
-      local w, h, x, y = strsplit(":", key)
-      PlaceRevealTiles({ strsplit(",", ids) }, tonumber(x), tonumber(y), tonumber(w), tonumber(h))
-    end
-  end
-  NS.MapView.revealCount = reveal.used
+  for i = used + 1, #reveal.textures do reveal.textures[i]:Hide() end
+  reveal.used = used
+  NS.MapView.revealCount = used
 end
 
 -- ---------------------------------------------------------------------------------------
@@ -848,8 +1068,20 @@ function NS.MapView.Create(parent)
       -- First real layout happens on show: rebuild zoom levels for the true size.
       local scroll = canvas.ScrollContainer
       if scroll and type(scroll.CreateZoomLevels) == "function" then pcall(scroll.CreateZoomLevels, scroll) end
+      -- A zone picked while the map was hidden (the compact window) opens now.
+      if pendingMapID then
+        local mapID = pendingMapID
+        pendingMapID = nil
+        pcall(canvas.SetMapID, canvas, mapID)
+      end
       if type(canvas.ResetZoom) == "function" then pcall(canvas.ResetZoom, canvas) end
       EnsureCanvasSize(canvas)
+      -- Pins left stale while hidden, should the canvas not pass its show on to the provider.
+      if C_Timer and C_Timer.After then
+        C_Timer.After(0, function()
+          if pinsDirty and canvas:IsVisible() then pcall(provider.RefreshAllData, provider) end
+        end)
+      end
       if NS.db and NS.db.debug and not NS.MapView.debugPrinted and C_Timer and C_Timer.After then
         NS.MapView.debugPrinted = true
         C_Timer.After(0.5, NS.MapView.Debug)
@@ -910,7 +1142,18 @@ function NS.MapView.Create(parent)
   return NS.MapView.root
 end
 
+-- True when the map is on screen (the window open, in the full layout).
+local function MapVisible()
+  local root = NS.MapView.root
+  return root ~= nil and root:IsVisible() and true or false
+end
+
+--- Redraws the pins; while the map is not visible it only marks them stale (redrawn on show).
 function NS.MapView:Refresh()
+  if not MapVisible() then
+    pinsDirty = true
+    return
+  end
   if NS.MapView.engine == "canvas" then
     pcall(provider.RefreshAllData, provider)
   else
@@ -918,10 +1161,16 @@ function NS.MapView:Refresh()
   end
 end
 
---- Opens the destination's zone map (fit to view); the selected pin gets the glow.
+--- Opens the destination's zone map (fit to view); the selected pin gets the glow. While
+--- the map is hidden (the compact window) the zone is only remembered and opens on show.
 function NS.MapView:ShowDestination(dest)
-  if not dest then return end
+  if not dest or not dest.mapID then return end
   if NS.MapView.engine == "canvas" and NS.MapView.canvas then
+    if not MapVisible() then
+      pendingMapID = dest.mapID
+      return
+    end
+    pendingMapID = nil
     pcall(NS.MapView.canvas.SetMapID, NS.MapView.canvas, dest.mapID)
   else
     NS.MapView.ShowFallback(dest.mapID)

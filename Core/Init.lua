@@ -1,23 +1,27 @@
 local ADDON, NS = ...
 
 NS.ADDON_VERSION = "0.1.0"
+NS.ADDON_AUTHOR = "ImpalerV"
+NS.ADDON_CHARACTER = "Marvi Sparkweaver"
+NS.ADDON_CREDITS = {
+  "LibSharedScrollsNetwork-3.0 by exeDavid (MIT): the shared Liminal Network",
+  "Map reveal data from OpenMap (MIT, see LICENSES/OpenMap-MIT.txt); map art is Blizzard's",
+}
 NS.SCROLL_ITEM = 213548
 
 -- Saved-variable defaults (spec Docs/02-Design.md 4.1).
 NS.DEFAULTS = {
-  listMe = false,            -- host switch, passed to lib:SetOpen
+  shareLocation = true,      -- share where you rest on the network (lib:SetOpen); replaces listMe
   friendsOnly = false,       -- lib:SetAudience("friends")
   spareSlots = 1,            -- lib:SetSpareSlots
   confirmVisitors = false,   -- lib:SetInviteCheck popup
-  whisperOnAsk = true,       -- also send the whisper when asking through the network
+  -- Ask never whispers (the library asks over the network); the template below is only
+  -- for the explicit Whisper button.
   whisper = "Hi {name}! Could I liminal-passage to you in {town}? {tip}",
-  tipType = "gold",          -- "none" | "gold" | "text"
-  tipGold = 1,               -- gold amount for tipType == "gold"
-  tipText = "Tip on arrival!",
+  tipText = "I'll tip you on arrival!", -- {tip} in the whisper; empty means no tip
   showSelf = true,           -- show own position on the map
-  theme = "dark",
-  window = { x = nil, y = nil, w = 980, h = 620 },
-  settlements = {},          -- user-marked inns from /inn mark (v0.4)
+  showOnlineList = true,     -- list the Liminal Network section (network players in unsearched places)
+  window = { x = nil, y = nil }, -- saved window position
   debug = false,             -- bootstrap chatter and the auto diagnostic dump
   compact = false,           -- compact window: no map, search + list + detail with a map preview
 }
@@ -40,6 +44,13 @@ local registry = {}
 function NS.Events:Register(name, owner, fn)
   if type(name) ~= "string" or type(fn) ~= "function" then return end
   registry[name] = registry[name] or {}
+  -- One handler per (event, owner): a window rebuilt after a failed Create replaces its
+  -- earlier registrations instead of stacking them.
+  if owner ~= nil then
+    for _, entry in ipairs(registry[name]) do
+      if entry.owner == owner then entry.fn = fn return end
+    end
+  end
   table.insert(registry[name], { owner = owner, fn = fn })
 end
 
@@ -70,9 +81,38 @@ local function MergeDefaults(dst, src)
   return dst
 end
 
+-- One-time moves of renamed settings, run before the defaults fill the gaps.
+local function Migrate(db)
+  -- listMe ("list me as a host", off by default) became shareLocation (on by default).
+  -- The old switch was never a real opt-out (it only defaulted off), so it is dropped
+  -- without carrying its value over; sharing starts on and can be turned off in settings.
+  -- The player is told once, since sharing is now on for them.
+  if db.listMe ~= nil then
+    db.listMe = nil
+    if not db.sharingNoticeShown then
+      db.sharingNoticeShown = true
+      NS.Print("Innlight now shares your inn with other Liminal Network users while you rest. "
+        .. "Turn it off in Settings if you prefer.")
+    end
+  end
+  -- The old default tip text, never edited, follows the new default.
+  if db.tipText == "Tip on arrival!" then db.tipText = nil end
+  -- The tip switch (tipType) is gone: the tip text alone fills {tip}, empty for none. A saved
+  -- gold tip turns into its own sentence and a tip switched off ("none") into an empty text,
+  -- once; then tipType and tipGold are dropped for good.
+  if db.tipType == "gold" then
+    db.tipText = "I'll tip " .. tostring(tonumber(db.tipGold) or 1) .. "g on arrival."
+  elseif db.tipType == "none" then
+    db.tipText = ""
+  end
+  db.tipType = nil
+  db.tipGold = nil
+end
+
 local function OnAddonLoaded(name)
   if name ~= ADDON then return end
   InnlightDB = InnlightDB or {}
+  Migrate(InnlightDB)
   MergeDefaults(InnlightDB, NS.DEFAULTS)
   NS.db = InnlightDB
 end
@@ -171,10 +211,44 @@ function NS.Diagnostics()
   PrintAvail("IsResting", Has(IsResting))
 
   PrintAvail("C_Item.GetItemCount", Has(C_Item) and Has(C_Item.GetItemCount))
-  if C_Item and C_Item.GetItemCount then
-    local okCount, count = pcall(C_Item.GetItemCount, NS.SCROLL_ITEM)
-    NS.Print("    scroll (item " .. NS.SCROLL_ITEM .. ") count: " .. tostring(okCount and count or "n/a"))
+  local P = NS.Platform or {}
+  NS.Print("    scroll (item " .. NS.SCROLL_ITEM .. ") count: " .. tostring(P.ScrollCount and P.ScrollCount() or "n/a"))
+  NS.Print("  IsMage: " .. tostring(P.IsMage and P.IsMage() or false))
+  NS.Print("  shareLocation: " .. tostring(NS.db and NS.db.shareLocation))
+  NS.Print("  SCAN_MAX: " .. tostring(NS.SCAN_MAX))
+
+  -- Destinations: how many, how many are capitals (every host in a city zone lands on
+  -- the city), how many are empty zone picks kept for the selection.
+  local dests, cityDests, transient = 0, 0, 0
+  for _, dest in pairs((NS.Model and NS.Model.destinations) or {}) do
+    dests = dests + 1
+    if dest.city then cityDests = cityDests + 1 end
+    if dest.transient then transient = transient + 1 end
   end
+  NS.Print("  destinations: " .. dests .. " (" .. cityDests .. " city-mapped, " .. transient .. " transient)")
+  local plan = NS.Model and NS.Model.GetCurrentSearch and NS.Model.GetCurrentSearch()
+  if plan then
+    local done = 0
+    for _, step in ipairs(plan.steps or {}) do
+      if NS.Model.StepStatus(step).searchedAt then done = done + 1 end
+    end
+    local nextStep = NS.Model.NextStep(plan)
+    NS.Print("  current search: " .. tostring(plan.townName or plan.zoneName) .. " (" .. tostring(plan.kind)
+      .. "), " .. done .. "/" .. #(plan.steps or {}) .. " steps searched, next: "
+      .. tostring(nextStep and nextStep.label or "none"))
+  else
+    NS.Print("  current search: none")
+  end
+  local capitals, indexed = 0, 0
+  for zoneName, towns in pairs(NS.Settlements or {}) do
+    for _, town in ipairs(towns) do
+      if town.city then
+        capitals = capitals + 1
+        if NS.Maps and NS.Maps.ZoneID(zoneName) then indexed = indexed + 1 end
+      end
+    end
+  end
+  NS.Print("  capital zones in the map index: " .. indexed .. "/" .. capitals)
 
   PrintAvail("Enum.UIMapType", Has(Enum) and Has(Enum.UIMapType))
   PrintAvail("MAP_CANVAS_MOUSE_WHEEL_ZOOM_BEHAVIOR_SMOOTH", Has(MAP_CANVAS_MOUSE_WHEEL_ZOOM_BEHAVIOR_SMOOTH))
@@ -190,6 +264,11 @@ function NS.Diagnostics()
 
   local hasAtlasInfo = Has(C_Texture) and Has(C_Texture.GetAtlasInfo)
   PrintAvail("C_Texture.GetAtlasInfo", hasAtlasInfo)
+  if NS.Widgets and NS.Widgets.ResolvedIcons then
+    for label, how in pairs(NS.Widgets.ResolvedIcons) do
+      NS.Print("  row icon " .. label .. ": " .. tostring(how))
+    end
+  end
   for _, name in ipairs(NS.UI_ATLAS_CANDIDATES) do
     local okA, info = false, nil
     if hasAtlasInfo then okA, info = pcall(C_Texture.GetAtlasInfo, name) end
@@ -205,18 +284,90 @@ function NS.Diagnostics()
   NS.Print("--- end diagnostics ---")
 end
 
+
+-- File probe: resolves every texture path we use and lists the file ids a map would load,
+-- WITHOUT loading anything. Used to match a crash log's "Async Reading: FileData ID".
+NS.TEXTURE_PATHS = {
+  "Interface\\Buttons\\UI-Common-MouseHilight",
+  "Interface\\Buttons\\UI-MinusButton-Up",
+  "Interface\\Buttons\\UI-OptionsButton",
+  "Interface\\Buttons\\UI-PlusButton-Up",
+  "Interface\\Buttons\\WHITE8x8",
+  "Interface\\CharacterFrame\\TempPortraitAlphaMask",
+  "Interface\\DialogFrame\\UI-DialogBox-Background",
+  "Interface\\DialogFrame\\UI-DialogBox-Border",
+  "Interface\\FriendsFrame\\StatusIcon-Away",
+  "Interface\\FriendsFrame\\StatusIcon-Offline",
+  "Interface\\FriendsFrame\\StatusIcon-Online",
+  "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES",
+  "Interface\\GossipFrame\\GossipGossipIcon",
+  "Interface\\Icons\\INV_Misc_GroupNeedMore",
+  "Interface\\Icons\\INV_Scroll_03",
+  "Interface\\Icons\\Spell_Arcane_TeleportIronForge",
+  "Interface\\Minimap\\MiniMap-TrackingBorder",
+  "Interface\\Minimap\\Tracking\\Innkeeper",
+  "Interface\\Minimap\\UI-Minimap-Background",
+  "Interface\\QuestFrame\\UI-QuestTitleHighlight",
+  "Interface\\Tooltips\\UI-Tooltip-Background",
+  "Interface\\Tooltips\\UI-Tooltip-Border",
+  "Interface\\Icons\\Spell_Arcane_PortalStormwind"
+}
+
+function NS.ProbeFiles(mapID, needle)
+  needle = tonumber(needle)
+  local function flag(id) return (needle and tonumber(id) == needle) and "  <== MATCH" or "" end
+  NS.Print("--- file probe (needle " .. tostring(needle) .. ") ---")
+  if type(GetFileIDFromPath) == "function" then
+    for _, path in ipairs(NS.TEXTURE_PATHS) do
+      local ok, id = pcall(GetFileIDFromPath, path)
+      NS.Print("  " .. path .. " -> " .. tostring(ok and id) .. flag(ok and id))
+    end
+  else
+    NS.Print("  GetFileIDFromPath is not available")
+  end
+  mapID = tonumber(mapID) or (NS.MapView and NS.MapView.canvas and NS.MapView.canvas.mapID) or 947
+  local artID = C_Map and C_Map.GetMapArtID and select(2, pcall(C_Map.GetMapArtID, mapID))
+  NS.Print("  map " .. tostring(mapID) .. " artID " .. tostring(artID))
+  if C_Map and C_Map.GetMapArtLayerTextures then
+    local ok, tex = pcall(C_Map.GetMapArtLayerTextures, mapID, 1)
+    local ids = {}
+    for _, id in ipairs((ok and tex) or {}) do ids[#ids + 1] = tostring(id) .. flag(id) end
+    NS.Print("  art tiles: " .. table.concat(ids, " "))
+  end
+  if C_MapExplorationInfo and C_MapExplorationInfo.GetExploredMapTextures then
+    local ok, list = pcall(C_MapExplorationInfo.GetExploredMapTextures, mapID)
+    local ids = {}
+    for _, info in ipairs((ok and list) or {}) do
+      for _, id in ipairs(info.fileDataIDs or {}) do ids[#ids + 1] = tostring(id) .. flag(id) end
+    end
+    NS.Print("  explored pieces: " .. #ids .. " ids " .. table.concat(ids, " "))
+  end
+  local pieces = NS.MapReveal and artID and NS.MapReveal[artID]
+  local n, hit = 0, {}
+  for _, v in pairs(pieces or {}) do
+    for id in tostring(v):gmatch("%d+") do
+      n = n + 1
+      if needle and tonumber(id) == needle then hit[#hit + 1] = id end
+    end
+  end
+  NS.Print("  reveal table ids: " .. n .. (#hit > 0 and ("  <== MATCH " .. table.concat(hit, ",")) or ""))
+  NS.Print("--- end probe ---")
+end
+
 -- Slash commands ----------------------------------------------------------------------
 
 local function PrintHelp()
-  NS.Print("/inn - open or close the window")
+  NS.Print("/inn (or /innlight) - open or close the window")
   NS.Print("/inn api - print API diagnostics")
   NS.Print("/inn demo - toggle demo hosts")
   NS.Print("/inn status - print listing / connection / host status")
-  NS.Print("/inn mapdebug - print map canvas internals")
-  NS.Print("/inn debug - toggle debug chatter")
-  NS.Print("/inn list on|off - list yourself as a host")
-  NS.Print("/inn scan <zone or town> - /who for mages in that zone")
+  NS.Print("/inn share on|off - share where you rest so mages can teleport to you")
+  NS.Print("/inn scan <zone or town> - search that zone or town for players (one /who)")
   NS.Print("/inn compact - switch between the compact and the full window")
+  NS.Print("/inn debug - toggle debug chatter")
+  NS.Print("/inn mapdebug - print map canvas internals")
+  NS.Print("/inn probe [mapID] [fileID] - list file ids a map would load, flag a match")
+  NS.Print("/inn maps <name> - search the zone index (e.g. /inn maps zephras)")
   NS.Print("/inn help - show this message")
 end
 
@@ -224,9 +375,10 @@ local function PrintStatus()
   local status = (NS.Network and NS.Network.Status and NS.Network.Status()) or {}
   local listedWhy = status.listedWhy and (" (" .. tostring(status.listedWhy) .. ")") or ""
   local connectedWhy = status.connectedWhy and (" (" .. tostring(status.connectedWhy) .. ")") or ""
+  NS.Print("sharing location: " .. tostring(NS.db and NS.db.shareLocation))
   NS.Print("listed: " .. tostring(status.listed) .. listedWhy)
   NS.Print("connected: " .. tostring(status.connected) .. connectedWhy)
-  NS.Print("hosts: " .. tostring(status.hosts or 0))
+  NS.Print("online: " .. tostring(status.online or 0) .. ", hosts shown: " .. tostring(status.hosts or 0))
 end
 
 local function SlashHandler(msg)
@@ -244,21 +396,28 @@ local function SlashHandler(msg)
     PrintStatus()
   elseif cmd == "mapdebug" then
     if NS.MapView and NS.MapView.Debug then NS.MapView.Debug() end
+  elseif cmd == "maps" then
+    if NS.Maps and NS.Maps.Dump then NS.Maps.Dump(rest) end
+  elseif cmd == "probe" then
+    local a, b = (rest or ""):match("^(%S*)%s*(%S*)")
+    NS.ProbeFiles(a ~= "" and a or nil, b ~= "" and b or nil)
   elseif cmd == "debug" then
     if NS.db then
       NS.db.debug = not NS.db.debug
       NS.Print("debug " .. (NS.db.debug and "on" or "off"))
     end
-  elseif cmd == "list" then
+  elseif cmd == "share" then
     rest = (rest or ""):lower()
     if rest == "on" or rest == "off" then
       local on = (rest == "on")
-      if NS.db then NS.db.listMe = on end
-      if NS.Network and NS.Network.SetOpen then NS.Network.SetOpen(on) end
-      NS.Events:Fire("NETWORK_STATUS")
-      NS.Print("listing " .. rest)
+      if NS.Network and NS.Network.SetShare then
+        NS.Network.SetShare(on) -- saves db.shareLocation and fires NETWORK_STATUS
+      elseif NS.db then
+        NS.db.shareLocation = on
+      end
+      NS.Print("location sharing " .. rest)
     else
-      NS.Print("usage: /inn list on|off")
+      NS.Print("usage: /inn share on|off")
     end
   elseif cmd == "compact" then
     local on = not (NS.db and NS.db.compact)
@@ -269,14 +428,20 @@ local function SlashHandler(msg)
     NS.Print(on and "compact window" or "full window")
   elseif cmd == "scan" then
     -- A typed slash command runs inside the Enter key press, so SendWho is allowed here.
+    -- One /who only: a whole-zone search plan is walked click by click in the window.
     if not NS.Scan or not NS.Scan.Resolve then
-      NS.Print("scanning is not available")
+      NS.Print("searching is not available")
     elseif rest == "" then
       NS.Print("usage: /inn scan <zone or town>")
     else
-      local zoneID = NS.Scan.Resolve(rest)
+      local zoneID, _, townName = NS.Scan.Resolve(rest)
       if zoneID then
-        NS.Scan.Request(zoneID)
+        -- Build the window (its handlers must exist), send the /who inside this Enter key
+        -- press through the window's handler, and only then show the window: Show joins
+        -- the network channel, which must not come between the key press and SendWho.
+        if NS.Window and NS.Window.Create then NS.Window.Create() end
+        NS.Events:Fire("SEARCH_REQUESTED", zoneID, townName)
+        if NS.Window and NS.Window.Show then NS.Window.Show() end
       else
         NS.Print("unknown zone or town: \"" .. rest .. "\"")
       end

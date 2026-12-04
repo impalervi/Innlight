@@ -8,6 +8,11 @@ local FALLBACK_WORLD_ID = 947
 
 local worldMapID = nil
 local indexed = false
+-- After a failed GetMapChildrenInfo the index stays unbuilt and is retried at most every
+-- INDEX_RETRY seconds (from the next lookup), so one early failure is not kept for the session.
+local INDEX_RETRY = 30
+local nextIndexTry = 0
+local indexFailReported = false
 
 --- The Blizzard mapType for `mapID`, or nil when unavailable.
 function NS.Maps.MapType(mapID)
@@ -65,30 +70,58 @@ function NS.Maps.IndexZones()
     return
   end
 
-  local world = NS.Maps.WorldMapID()
-  -- Index every descendant; on a name collision prefer Zone, then Micro, then Continent.
+  -- Index from the top of the map tree (the cosmic map above Azeroth), so zones that are
+  -- not under the Azeroth world map (new islands, other worlds) are found too.
+  local root = NS.Maps.RootMapID()
+  -- On a name collision prefer Zone, then Micro, then Continent.
   local T = Enum and Enum.UIMapType or {}
   local rank = { [T.Zone or 3] = 3, [T.Micro or 5] = 2, [T.Continent or 2] = 1 }
 
-  local ok, children = pcall(C_Map.GetMapChildrenInfo, world, nil, true)
-  if not ok or not children then
-    NS.Print("GetMapChildrenInfo failed while indexing zones")
-    indexed = true
+  local ok, children = pcall(C_Map.GetMapChildrenInfo, root, nil, true)
+  if not ok or type(children) ~= "table" or #children == 0 then
+    nextIndexTry = (type(GetTime) == "function" and GetTime() or 0) + INDEX_RETRY
+    if indexFailReported then
+      NS.Debug("zone index: GetMapChildrenInfo failed again, retrying in " .. INDEX_RETRY .. " s")
+    else
+      indexFailReported = true
+      NS.Print("GetMapChildrenInfo failed while indexing zones; retrying later")
+    end
     return
   end
 
+  local byID = {}
+  for _, info in ipairs(children) do byID[info.mapID] = info end
+
+  -- The continent an entry belongs to (walking parents), and its depth under it.
+  local function ContinentOf(info)
+    local current, depth, guard = info, 0, 0
+    while current and guard < 10 do
+      guard = guard + 1
+      if current.mapType == (T.Continent or 2) then return current.mapID, depth end
+      current = byID[current.parentMapID]
+      depth = depth + 1
+    end
+    return nil, depth
+  end
+
+  NS.Maps.byID = {}
   for _, info in ipairs(children) do
     if info.name and info.name ~= "" then
+      local continent, depth = ContinentOf(info)
+      local entry = {
+        mapID = info.mapID,
+        name = info.name,
+        mapType = info.mapType,
+        parent = info.parentMapID,
+        continent = continent,   -- nil for continents/worlds themselves
+        depth = depth,           -- 1 = directly under its continent
+      }
+      NS.Maps.byID[info.mapID] = entry
       local key = info.name:lower()
       local existing = NS.Maps.byName[key]
       local newRank = rank[info.mapType] or 0
       if not existing or newRank > (rank[existing.mapType] or 0) then
-        NS.Maps.byName[key] = {
-          mapID = info.mapID,
-          name = info.name,
-          mapType = info.mapType,
-          parent = info.parentMapID,
-        }
+        NS.Maps.byName[key] = entry
       end
     end
   end
@@ -96,12 +129,69 @@ function NS.Maps.IndexZones()
   indexed = true
 end
 
+-- Builds the index on first use; after a failure, again once the retry delay has passed.
+local function EnsureIndexed()
+  if indexed then return end
+  local now = type(GetTime) == "function" and GetTime() or 0
+  if now < nextIndexTry then return end
+  NS.Maps.IndexZones()
+end
+
+--- The top-most map (cosmic) above the world map, or the world map when nothing is above.
+function NS.Maps.RootMapID()
+  local current, guard = NS.Maps.WorldMapID(), 0
+  while current and guard < 6 do
+    guard = guard + 1
+    local ok, info = pcall(C_Map.GetMapInfo, current)
+    if not ok or not info or not info.parentMapID or info.parentMapID == 0 then return current end
+    current = info.parentMapID
+  end
+  return current
+end
+
+--- Prints index entries whose name contains `filter` (case-insensitive), for /inn maps.
+function NS.Maps.Dump(filter)
+  EnsureIndexed()
+  filter = (filter or ""):lower()
+  local T = Enum and Enum.UIMapType or {}
+  local names = {}
+  for k, v in pairs(T) do if type(v) == "number" then names[v] = k end end
+  local n = 0
+  for _, e in pairs(NS.Maps.byID or {}) do
+    if filter == "" or e.name:lower():find(filter, 1, true) then
+      n = n + 1
+      if n <= 40 then
+        NS.Print(string.format("  %d %s [%s] parent=%s continent=%s depth=%s", e.mapID, e.name,
+          tostring(names[e.mapType] or e.mapType), tostring(e.parent), tostring(e.continent), tostring(e.depth)))
+      end
+    end
+  end
+  NS.Print("maps matching \"" .. filter .. "\": " .. n .. (n > 40 and " (first 40 shown)" or "")
+    .. "  root=" .. tostring(NS.Maps.RootMapID()) .. " world=" .. tostring(NS.Maps.WorldMapID()))
+end
+
 --- The uiMapID for a zone/continent name (case-insensitive), or nil if unknown.
 function NS.Maps.ZoneID(name)
   if type(name) ~= "string" or name == "" then return nil end
-  if not indexed then NS.Maps.IndexZones() end
+  EnsureIndexed()
   local entry = NS.Maps.byName[name:lower()]
   return entry and entry.mapID
+end
+
+local instanceOf = {}
+--- The world instance (continent) id a map lives on, or nil when the client cannot say.
+function NS.Maps.InstanceOf(mapID)
+  if not mapID then return nil end
+  local cached = instanceOf[mapID]
+  if cached ~= nil then return cached or nil end
+  local inst = false
+  if C_Map and C_Map.GetWorldPosFromMapPos then
+    local point = CreateVector2D and CreateVector2D(0.5, 0.5) or { x = 0.5, y = 0.5 }
+    local ok, id = pcall(C_Map.GetWorldPosFromMapPos, mapID, point)
+    if ok and type(id) == "number" then inst = id end
+  end
+  instanceOf[mapID] = inst
+  return inst or nil
 end
 
 --- Projects a normalized point on `fromMapID` onto `toMapID`. Identity when the maps are
@@ -126,6 +216,10 @@ function NS.Maps.Project(fromMapID, x, y, toMapID)
     local point = CreateVector2D and CreateVector2D(x, y) or { x = x, y = y }
     local okWorld, continentID, worldPos = pcall(C_Map.GetWorldPosFromMapPos, fromMapID, point)
     if okWorld and type(continentID) == "number" and type(worldPos) == "table" then
+      -- Never ask the client to place a world position onto a map of another continent
+      -- (instance): that call crashed the Forever client (ACCESS_VIOLATION) when a
+      -- Kalimdor position was projected onto Ironforge. Different instance = not on map.
+      if NS.Maps.InstanceOf(toMapID) ~= continentID then return nil end
       -- Returns (uiMapID, mapPosition); be tolerant of a (mapPosition) only shape.
       local okMap, first, second = pcall(C_Map.GetMapPosFromWorldPos, continentID, worldPos, toMapID)
       local toPos = (type(second) == "table" and second) or (type(first) == "table" and first) or nil

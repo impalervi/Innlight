@@ -1,16 +1,24 @@
 <Ui xmlns="http://www.blizzard.com/wow/ui/">
   <!--
     Destination pin: a minimap button, LibDBIcon's geometry (31px button, 53px ring, 20px disc
-    at 7,-5) scaled to a 26px pin, with the host count on the disc. One style for every pin
+    at 7,-5) scaled to a 26px pin, with who is there on the disc. One style for every pin
     (town, zone-level, aggregate) and for the compact preview. Every path is in use on WoW
     Forever.
       Glow     40px white disc (TempPortraitAlphaMask), additive accent; selected / hover only
       Backing  17px UI-Minimap-Background, an opaque near-black disc (never tinted)
+      Lit      17px white disc (TempPortraitAlphaMask) over the backing, tinted lighter by the
+               mixin; shown when only scanned players are there
       Ring     44px MiniMap-TrackingBorder, the gold minimap-button ring
-      Label    the host count centred on the disc, above the ring: GameFontHighlight (white)
-               on town pins, GameFontNormal (gold) on zone-level and aggregate pins
-    UI-Minimap-Background is RGB 10,10,10, so it cannot be tinted: the glow uses the white
-    disc instead, drawn with mipmapped filtering from the mixin.
+      Label    the network-player count centred on the disc, above the ring: GameFontHighlight
+               (white) on town pins, GameFontNormal (gold) on zone-level and aggregate pins; a
+               gold "?" at alpha 0.8 on a suggestion pin (a place nobody is at yet, click to
+               search)
+      Glyph    14px "people" glyph centred on the lit disc; its atlas is set (validated) by the
+               mixin, and it stays hidden when no candidate atlas exists
+      Network  14px StatusIcon-Online (the friends-list dot) on the ring's top-right edge, shown
+               by the mixin when network players are there
+    UI-Minimap-Background is RGB 10,10,10, so it cannot be tinted: the glow and the lit disc
+    use the white disc instead, drawn with mipmapped filtering from the mixin.
     The disc centre sits at (14.5, -12.5), 1.5px right of and 0.5px above the frame centre.
     All interactive scripts are wired from the mixin in UI/MapView.lua.
   -->
@@ -33,6 +41,14 @@
           </Anchors>
         </Texture>
       </Layer>
+      <Layer level="BORDER" textureSubLevel="1">
+        <Texture parentKey="Lit" file="Interface\CharacterFrame\TempPortraitAlphaMask" hidden="true">
+          <Size x="17" y="17"/>
+          <Anchors>
+            <Anchor point="TOPLEFT" x="6" y="-4"/>
+          </Anchors>
+        </Texture>
+      </Layer>
       <Layer level="OVERLAY">
         <Texture parentKey="Ring" file="Interface\Minimap\MiniMap-TrackingBorder">
           <Size x="44" y="44"/>
@@ -47,18 +63,34 @@
             <Anchor point="CENTER" x="1.5" y="0.5"/>
           </Anchors>
         </FontString>
+        <Texture parentKey="Glyph" hidden="true">
+          <Size x="14" y="14"/>
+          <Anchors>
+            <Anchor point="CENTER" x="1.5" y="0.5"/>
+          </Anchors>
+        </Texture>
+      </Layer>
+      <Layer level="OVERLAY" textureSubLevel="3">
+        <Texture parentKey="Network" file="Interface\FriendsFrame\StatusIcon-Online" hidden="true">
+          <Size x="14" y="14"/>
+          <Anchors>
+            <Anchor point="TOPRIGHT" x="2" y="2"/>
+          </Anchors>
+        </Texture>
       </Layer>
     </Layers>
   </Frame>
 
-  <!-- The player's own position: the friends-list "online" dot, 12px. -->
+  <!-- The player's own position: the friends-list "online" dot, 16px, tinted with the
+       player's class colour by the mixin. Hover-only ("This is you!" tooltip): the mixin
+       enables mouse motion, not clicks, so clicks pass through to the map. -->
   <Frame name="InnlightSelfPinTemplate" mixin="InnlightSelfPinMixin" virtual="true">
-    <Size x="12" y="12"/>
+    <Size x="16" y="16"/>
     <Layers>
       <Layer level="OVERLAY">
         <!-- Explicit size: the texture's native size would otherwise be used. -->
         <Texture parentKey="Dot" file="Interface\FriendsFrame\StatusIcon-Online">
-          <Size x="12" y="12"/>
+          <Size x="16" y="16"/>
           <Anchors>
             <Anchor point="CENTER"/>
           </Anchors>
