@@ -13,7 +13,10 @@ local ADDON, NS = ...
 -- A zone-wide destination is titled with the zone; one opened from the search with nobody
 -- known there yet (`transient`) waits for its search. Compact mode adds a Back button to the
 -- header and the zone's map preview (UI/MapPreview.lua) fixed under it, with no section
--- headings.
+-- headings. A player in your party keeps a faint row highlight and "in your party" in gold;
+-- while a Passage answer or a trip is on, a short state replaces the age ("Invited by
+-- Jaina", "In your party · use Teleport", "Arrived"), and any trip under way (to whatever
+-- destination) adds a one-line banner with a Cancel button above the rows.
 NS.DetailView = NS.DetailView or {}
 
 local W = NS.Widgets
@@ -27,6 +30,7 @@ local TOP_PAD = { full = 10, compact = 8 }
 local TITLE_H, ZONE_H = 18, 12
 local PREVIEW_H = 150 + 6 -- NS.MapPreview's 300x150 box inside its InsetFrameTemplate
 local SCAN_H, SECTION_GAP, INFO_H, BOTTOM_PAD = 28, 7, 12, 8
+local BANNER_H = 20        -- the trip banner over the players
 local SEARCH_NAME_MAX = 24 -- characters of the place on the Search button before it is laid out
 local SEARCH_PAD = 24      -- px of the Search button kept clear of its label
 -- Left/right offsets of the text, the rows (and the preview) and the scan button.
@@ -39,6 +43,23 @@ local compact = false
 local quietSelect = false     -- set while we fire SELECT_DESTINATION(nil) ourselves
 
 local DEFAULT_TIP = "I'll tip you on arrival!"
+
+-- Earlier default whisper templates. A saved template still equal to one of them was never
+-- edited, so it follows the current default (NS.DEFAULTS.whisper).
+local OLD_WHISPERS = {
+  ["Hi {name}! Could I liminal-passage to you in {town}? {tip}"] = true,
+}
+
+--- The whisper template in use: the saved one, else (blank, missing, or an untouched
+--- earlier default) the current default.
+function NS.WhisperTemplate()
+  local db = NS.db or NS.DEFAULTS
+  local default = (NS.DEFAULTS and NS.DEFAULTS.whisper) or ""
+  local text = db and db.whisper
+  if type(text) ~= "string" or strtrim(text) == "" then return default end
+  if OLD_WHISPERS[text] and text ~= default and default ~= "" then return default end
+  return text
+end
 
 -- `s` cut to at most `n` bytes without splitting a UTF-8 character.
 local function CutBytes(s, n)
@@ -77,7 +98,7 @@ function NS.FormatWhisper(host, dest, template)
   for key, value in pairs(values) do values[key] = (tostring(value):gsub("|", "||")) end
 
   local text = template
-  if type(text) ~= "string" then text = db.whisper end
+  if type(text) ~= "string" then text = NS.WhisperTemplate() end
   if type(text) ~= "string" or strtrim(text) == "" then text = NS.DEFAULTS.whisper end
   text = text:gsub("|", "||")
   text = text:gsub("{(%a+)}", function(key) return values[key:lower()] end)
@@ -152,6 +173,192 @@ end
 
 local function HostTarget(host)
   return host and (host.full or host.name) or nil
+end
+
+-- Party and trip state -----------------------------------------------------------------------
+-- Every Core call is guarded: an older Core leaves the rows as they were.
+
+local PARTY_LIT = 0.35      -- row highlight alpha of a player in your party (full on hover)
+local ANSWER_SHOW = 15 * 60 -- s a Passage answer stays in its row (Core keeps it as long)
+local ASK_REST = 60         -- s the Passage icon rests after a "no" or a "busy"
+local GOLD = "|cffffd100"
+
+local ANSWER_TEXT = {
+  busy = "Busy, try later", rest = "Not resting", combat = "In combat", no = "Declined",
+  noanswer = "No answer", offline = "Offline", unlisted = "No longer listed", closed = "No longer listed",
+}
+local TRIP_TEXT = {
+  requested = "Request sent…", invited = "Invite pending", party = "In your party · use Teleport",
+  cast = "Scroll used…", summoned = "Summon accepted…", arrived = "Arrived",
+}
+-- Trip states past the answer: they win over it.
+local LATE = { party = true, cast = true, summoned = true, arrived = true }
+
+local function Now()
+  return type(GetTime) == "function" and GetTime() or time()
+end
+
+-- "|cffRRGGBB" for a theme colour.
+local function Hex(c)
+  local function Byte(v) return math.floor(math.max(0, math.min(1, tonumber(v) or 0)) * 255 + 0.5) end
+  return string.format("|cff%02x%02x%02x", Byte(c[1]), Byte(c[2]), Byte(c[3]))
+end
+
+-- `text` in the colour of `kind`: "gold" (progress), "ok" (arrived) or "dim" (a no).
+local function Paint(text, kind)
+  local code = GOLD
+  if kind == "ok" then code = Hex(NS.Theme.ok) elseif kind == "dim" then code = Hex(NS.Theme.dim) end
+  return code .. text .. "|r"
+end
+
+-- Text another player sent (a name): a "|" in it cannot start an escape sequence.
+local function Plain(s)
+  return (tostring(s):gsub("|", "||"))
+end
+
+-- Lowercase name with "First-Surname" folded to "First Surname".
+local function NameKey(name)
+  if type(name) ~= "string" or name == "" then return nil end
+  return strtrim((name:gsub("%-", " "))):lower()
+end
+
+-- True when two names are the same player; a name without a surname matches a full name
+-- with that first name.
+local function SameHost(a, b)
+  local ka, kb = NameKey(a), NameKey(b)
+  if not ka or not kb then return false end
+  if ka == kb then return true end
+  if not ka:find(" ", 1, true) then return kb:match("^(%S+)") == ka end
+  if not kb:find(" ", 1, true) then return ka:match("^(%S+)") == kb end
+  return false
+end
+
+-- The party (or raid) unit of `host` while they are in your group, else nil.
+local function PartyUnit(host)
+  if not host then return nil end
+  local model, platform = NS.Model, NS.Platform
+  local ok, unit = false, nil
+  if type(model) == "table" and type(model.HostInParty) == "function" then
+    ok, unit = pcall(model.HostInParty, host)
+  elseif type(platform) == "table" and type(platform.PartyUnitFor) == "function" then
+    ok, unit = pcall(platform.PartyUnitFor, HostTarget(host))
+  end
+  return (ok and type(unit) == "string" and unit ~= "") and unit or nil
+end
+
+-- NS.Trip.Status() while a trip is on ({ host, state, since, detail }), else nil.
+local function TripStatus()
+  local trip = NS.Trip
+  if type(trip) ~= "table" or type(trip.Status) ~= "function" then return nil end
+  local ok, status = pcall(trip.Status)
+  if ok and type(status) == "table" and type(status.host) == "string" and type(status.state) == "string" then
+    return status
+  end
+  return nil
+end
+
+-- The trip state toward `host` ("requested" … "arrived"), who invites (the party leader,
+-- else the state's detail) and since when (time()), else nil. `status` is TripStatus(),
+-- from a caller that already has it.
+local function TripFor(host, status)
+  local full = HostTarget(host)
+  if not full then return nil end
+  local state, detail = nil, nil
+  local trip = NS.Trip
+  if type(trip) == "table" and type(trip.StateFor) == "function" then
+    local ok, s, d = pcall(trip.StateFor, full)
+    if ok and type(s) == "string" and s ~= "" then state, detail = s, d end
+  end
+  local since = nil
+  if status and SameHost(status.host, full) then
+    state = state or status.state
+    detail = status.leader or status.detail or detail
+    since = status.since
+  end
+  return state, detail, since
+end
+
+-- The label of a trip state: ours, else Core's (NS.Trip.Label), else nil.
+local function TripLabel(state)
+  if not state then return nil end
+  if TRIP_TEXT[state] then return TRIP_TEXT[state] end
+  local trip = NS.Trip
+  if type(trip) == "table" and type(trip.Label) == "function" then
+    local ok, label = pcall(trip.Label, state)
+    if ok and type(label) == "string" and label ~= "" then return Capitalized(label) end
+  end
+  return nil
+end
+
+-- False when the game says the Scroll of Liminal Passage cannot be used right now (the
+-- party member is not resting yet); true when it can, or when the client cannot tell.
+local function ScrollUsable()
+  local fn = (C_Item and C_Item.IsUsableItem) or IsUsableItem
+  if type(fn) ~= "function" then return true end
+  local ok, usable = pcall(fn, NS.SCROLL_ITEM or 213548)
+  if not ok then return true end
+  return usable and true or false
+end
+
+-- Seconds since `at` (a time() stamp, else a GetTime() one), or nil.
+local function SecondsSince(at)
+  at = tonumber(at)
+  if not at then return nil end
+  local now = (at > 1e8 or type(GetTime) ~= "function") and time() or GetTime()
+  return math.max(0, now - at)
+end
+
+-- host.answer while it is news (ANSWER_SHOW s; one without a stamp for as long as Core
+-- keeps it), and its age in seconds when known. With `state` "requested" and the request's
+-- `since` (time()), an answer older than the request is an earlier one and does not count.
+local function FreshAnswer(host, state, since)
+  local answer = host and host.answer
+  if type(answer) ~= "string" or answer == "" then return nil end
+  local at = tonumber(host.answerAt)
+  local age = SecondsSince(at)
+  if age and age > ANSWER_SHOW then return nil end
+  since = tonumber(since)
+  if state == "requested" and at and since and at > 1e8 and since > 1e8 and at < since then return nil end
+  return answer, age
+end
+
+-- The short state for a player row and the trip banner, and its colour kind ("gold",
+-- "ok", "dim"); nil when no trip or answer is on. A trip past the answer comes first, then
+-- the answer ("Invited by Jaina" while the trip is on, "Busy, try later"), then an early
+-- trip state ("Request sent…", "Invite pending").
+local function StateText(host, state, detail, since)
+  if state and LATE[state] then return TripLabel(state), state == "arrived" and "ok" or "gold" end
+  local answer = FreshAnswer(host, state, since)
+  if answer == "yes" and state then
+    local leader = (type(detail) == "string" and detail ~= "") and NS.Platform.ShortName(detail) or nil
+    return leader and ("Invited by " .. Plain(leader)) or TRIP_TEXT.invited, "gold"
+  elseif answer and ANSWER_TEXT[answer] then
+    return ANSWER_TEXT[answer], "dim"
+  end
+  local label = TripLabel(state)
+  if label then return label, "gold" end
+  return nil
+end
+
+-- True when `host` is in your party (`party`), both of you could go (`canTeleport`), the
+-- trip is not past "party", and the game still will not use the scroll on them: they are
+-- not resting yet.
+local function WaitingForRest(party, canTeleport, state)
+  return party and canTeleport and (state == "party" or not (state and LATE[state]))
+    and not ScrollUsable() or false
+end
+local WAITING_TEXT = "waiting for them to rest at an inn"
+
+-- Why the Passage icon rests for `host`: "pending" while a request waits for its answer,
+-- "trip" while any other trip to them is under way (a second ask would only get
+-- "asking"), else the seconds left after a "no" or "busy" (ASK_REST); nil when it can be
+-- clicked.
+local function PassageWait(host, state, since)
+  local answer, age = FreshAnswer(host, state, since)
+  if not answer and state == "requested" then return "pending" end
+  if state then return "trip" end
+  if (answer == "no" or answer == "busy") and age and age < ASK_REST then return ASK_REST - age end
+  return nil
 end
 
 -- The name as typed after /w: Forever names are "First Surname", and the chat box splits
@@ -425,15 +632,21 @@ local function TeleportMacro(full)
   return (ok and type(macro) == "string") and macro or ""
 end
 
+-- "Teleport": what the click does (the macro targets the party member, then uses the
+-- scroll on them), or why it cannot happen now with that line under it in grey.
 local function TeleportTooltip(owner, host, can, text)
   if not GameTooltip or not host then return end
+  local name = tostring(host.name or NS.Platform.ShortName(host.full) or "?")
+  local about = "Targets " .. name .. " and uses the Scroll of Liminal Passage on them. "
+    .. "Both of you must be resting at an inn or city."
   GameTooltip:SetOwner(owner, "ANCHOR_TOP")
-  GameTooltip:SetText("Teleport to " .. tostring(host.name or "?"), 1, 1, 1)
+  GameTooltip:SetText("Teleport", 1, 1, 1)
   if can then
-    GameTooltip:AddLine(text or "Uses a Scroll of Liminal Passage to travel to them.", 1, 0.82, 0, true)
+    GameTooltip:AddLine(about, 1, 0.82, 0, true)
   else
-    local warn = NS.Theme.warn
+    local warn, dim = NS.Theme.warn, NS.Theme.dim
     GameTooltip:AddLine(text or "Not possible right now.", warn[1], warn[2], warn[3], true)
+    GameTooltip:AddLine(about, dim[1], dim[2], dim[3], true)
   end
   GameTooltip:Show()
 end
@@ -626,17 +839,29 @@ local function BuildRow(content, i)
   row.whisper = ActionIcon(row, W.ICON_WHISPER, row.invite)
   row.passage = ActionIcon(row, W.ICON_PASSAGE, row.whisper)
 
-  -- Passage: a request through the shared network only (no whisper).
+  -- Passage: a request through the shared network only (no whisper). It rests (dimmed, the
+  -- click does nothing) while a trip to them is under way (any state: a request waiting
+  -- for its answer, an invite, ...) and for a minute after a "no" or a "busy"; the tooltip
+  -- says so.
   HoverHooks(row.passage)
   W.Tooltip(row.passage, function(self)
     local host = self.row.host
     if not host then return nil end
-    return "Passage to " .. tostring(host.name or "?"),
-      "Request passage: their add-on invites you to the party so you can use the scroll."
+    local title = "Passage to " .. tostring(host.name or "?")
+    local state, _, since = TripFor(host, TripStatus())
+    local wait = PassageWait(host, state, since)
+    if wait == "pending" then
+      return title, "Request sent. Waiting for their answer…"
+    elseif wait == "trip" then
+      return title, "A trip to them is under way."
+    elseif wait then
+      return title, "They could not take you just now. You can ask again in " .. math.max(1, math.ceil(wait)) .. "s."
+    end
+    return title, "Request passage: their add-on invites you to the party so you can use the scroll."
   end)
   row.passage:SetScript("OnClick", function(self)
     local host = self.row.host
-    if not host or not selectedDest then return end
+    if not host or not selectedDest or self.dimmed then return end
     if NS.Network and NS.Network.Ask then
       local ok, why = NS.Network.Ask(HostTarget(host))
       if not ok and why and why ~= "nolib" and why ~= "error" then
@@ -679,7 +904,7 @@ local function BuildRow(content, i)
     local host = self.row.host
     if not host then return end
     local can, text = TeleportState(HostTarget(host))
-    self:SetDimmed(not can)
+    self:SetDimmed(not (can or self.row.party))
     if can and InCombat() then
       can, text = false, "Not available in combat."
     elseif can and ShowSecure(self) then
@@ -704,27 +929,57 @@ local function BuildRow(content, i)
     row.meta:SetPoint("TOPRIGHT", row.name, "BOTTOMRIGHT", 0, -2)
   end
 
-  function row.Update(host, dest)
+  -- Shows `host` of `dest`; `status` is TripStatus(). Returns the seconds until the Passage
+  -- icon wakes from a "no" or a "busy", or nil.
+  function row.Update(host, dest, status)
     row.host = host
     local c = NS.Platform.ClassColor(host.class)
     row.icon:SetClass(host.class)
     row.name:SetText(host.name or NS.Platform.ShortName(host.full) or "?")
     row.name:SetTextColor(c.r or 0.6, c.g or 0.6, c.b or 0.6, 1)
-    local level = host.level and ("Level " .. tostring(host.level)) or nil
-    local age
-    if host.source == "scan" then
-      age = ScannedAgo(host.scannedAt or dest.scannedAt or ScanInfo(dest.mapID, W.SearchTown(dest)))
-    else
-      age = ListedFor(host.since)
-    end
-    row.meta:SetText((level and age) and (level .. "  ·  " .. age) or level or age or "")
+
+    -- In your party: lit for good (full on hover), Teleport bright.
+    local party = PartyUnit(host)
+    row.party = party
+    row.lit = party and PARTY_LIT or nil
+    W.SetRowState(row)
+
     local canPassage = host.source == "net"
     row.passage:SetShown(canPassage)
     row.Place(canPassage and 4 or 3)
-    row.teleport:SetDimmed(not TeleportState(HostTarget(host)))
+
+    -- "Level 60 · listed 2m", the age giving way to a trip or answer state ("Invited by
+    -- Jaina") or, in your party, "in your party"; the level goes when that does not fit.
+    local level = host.level and ("Level " .. tostring(host.level)) or nil
+    local state, detail, since = TripFor(host, status)
+    local stateText, kind = StateText(host, state, detail, since)
+    -- In your party, both of you could go, but the game will not use the scroll on them
+    -- yet: they are not resting.
+    local canTeleport = TeleportState(HostTarget(host))
+    if WaitingForRest(party, canTeleport, state) then stateText, kind = WAITING_TEXT, "dim" end
+    local tail
+    if stateText then
+      tail = Paint(stateText, kind)
+    elseif party then
+      tail = Paint("in your party", "gold")
+    elseif host.source == "scan" then
+      tail = ScannedAgo(host.scannedAt or dest.scannedAt or ScanInfo(dest.mapID, W.SearchTown(dest)))
+    else
+      tail = ListedFor(host.since)
+    end
+    row.meta:SetText((level and tail) and (level .. "  ·  " .. tail) or level or tail or "")
+    if level and stateText and type(row.meta.IsTruncated) == "function" then
+      local ok, cut = pcall(row.meta.IsTruncated, row.meta)
+      if ok and cut then row.meta:SetText(tail) end
+    end
+
+    local wait = canPassage and PassageWait(host, state, since) or nil
+    row.passage:SetDimmed(wait ~= nil)
+    row.teleport:SetDimmed(not (party or canTeleport))
     row:Show()
     -- A refresh under the mouse: the tooltip follows the row's player.
     if OwnsTooltip(row) then PlayerTooltip(row) end
+    return type(wait) == "number" and wait or nil
   end
 
   row.Place(4)
@@ -764,6 +1019,44 @@ function NS.DetailView.Create(parent)
   empty:SetPoint("TOPLEFT", area, "TOPLEFT", SIDE.text - SIDE.rows, -8)
   empty:SetPoint("TOPRIGHT", area, "TOPRIGHT", -(SIDE.text - SIDE.rows), -8)
   empty:Hide()
+
+  -- Trip banner, one line over the players while any trip is on (its host need not be in
+  -- the shown destination): "Trip to Jaina: In your party · use Teleport" and a Cancel
+  -- button (NS.Trip.Cancel).
+  local banner = CreateFrame("Frame", nil, frame)
+  banner:SetHeight(BANNER_H)
+  local bannerCancel = W.Button(banner, "Cancel", 64, BANNER_H)
+  bannerCancel:SetPoint("RIGHT", banner, "RIGHT", 0, 0)
+  local bannerText = W.Text(banner, "GameFontHighlightSmall")
+  bannerText:SetPoint("LEFT", banner, "LEFT", 0, 0)
+  bannerText:SetPoint("RIGHT", bannerCancel, "LEFT", -6, 0)
+  W.Tooltip(bannerCancel, "Cancel trip", "Ends this trip and lets them know you are not coming.")
+  bannerCancel:SetScript("OnClick", function()
+    local trip = NS.Trip
+    if type(trip) == "table" and type(trip.Cancel) == "function" then
+      local ok, err = pcall(trip.Cancel)
+      if not ok then NS.Print("couldn't cancel the trip: " .. tostring(err)) end
+    end
+    W.Sound("IG_MAINMENU_OPTION_CHECKBOX_OFF")
+    if NS.DetailView.Refresh and frame:IsVisible() then NS.DetailView.Refresh() end
+  end)
+  banner:Hide()
+
+  -- The player the current trip is to (the shown destination's entry, else the model's,
+  -- else a bare { full } from the trip) and the trip; nil when there is no trip.
+  local function BannerHost()
+    local status = TripStatus()
+    if not status then return nil end
+    for _, h in ipairs(selectedDest and selectedDest.hosts or {}) do
+      if SameHost(status.host, HostTarget(h)) then return h, status end
+    end
+    local model = NS.Model
+    if type(model) == "table" and type(model.FindHost) == "function" then
+      local ok, h = pcall(model.FindHost, status.host)
+      if ok and type(h) == "table" then return h, status end
+    end
+    return { full = status.host }, status
+  end
 
   -- Search section, fixed at the bottom: a divider, the Search button, its status line.
   local divider = frame:CreateTexture(nil, "ARTWORK")
@@ -838,6 +1131,7 @@ function NS.DetailView.Create(parent)
   -- Layout ---------------------------------------------------------------------------------
 
   local areaTop, contentH = 0, 0
+  local wakeAt = nil -- Now() at which a resting Passage icon wakes up
 
   local function PlaceTop(region, left, right, y, height)
     region:ClearAllPoints()
@@ -879,6 +1173,20 @@ function NS.DetailView.Create(parent)
     if preview then
       PlaceTop(previewHolder, SIDE.rows, SIDE.rows, y, PREVIEW_H)
       y = y + PREVIEW_H + 4
+    end
+
+    local host, status = BannerHost()
+    banner:SetShown(host ~= nil)
+    if host then
+      PlaceTop(banner, SIDE.text, SIDE.buttons, y, BANNER_H)
+      local text, kind = StateText(host, status.state, status.leader or status.detail, status.since)
+      if WaitingForRest(PartyUnit(host), TeleportState(HostTarget(host)), status.state) then
+        text, kind = WAITING_TEXT, "dim"
+      end
+      local name = host.name or NS.Platform.ShortName(host.full) or status.host
+      bannerText:SetText("Trip to " .. Plain(name) .. ": " .. (text and Paint(text, kind) or Plain(status.state)))
+      bannerCancel:SetShown(type(NS.Trip) == "table" and type(NS.Trip.Cancel) == "function")
+      y = y + BANNER_H + 4
     end
 
     areaTop = y
@@ -942,12 +1250,15 @@ function NS.DetailView.Create(parent)
       zoneLine:SetText(where)
     end
 
-    local shown = 0
+    -- A Passage icon resting after a "no" or a "busy" wakes up on time (OnUpdate).
+    local shown, soonest = 0, nil
+    local tripStatus = TripStatus()
     for i, row in ipairs(rows) do
       local h = hosts[i]
       if h then
         shown = shown + 1
-        row.Update(h, selectedDest)
+        local wait = row.Update(h, selectedDest, tripStatus)
+        if wait and (not soonest or wait < soonest) then soonest = wait end
       else
         row.host = nil
         row:Hide()
@@ -960,11 +1271,12 @@ function NS.DetailView.Create(parent)
     empty:SetText(emptyText)
     empty:SetShown(shown == 0)
     SetRows(shown)
+    wakeAt = soonest and (Now() + soonest + 0.1) or nil
 
     -- The secure button stays only over a row that can still teleport, to the same player.
     local over = secure and secure.owner
     if over and (not over.row:IsShown() or not over.row.host or over.dimmed
-        or not SecureHostStillThere(secure)) then
+        or not SecureHostStillThere(secure) or not TeleportState(HostTarget(over.row.host))) then
       HideSecure()
     end
     RefreshScan()
@@ -984,7 +1296,7 @@ function NS.DetailView.Create(parent)
     if tick < 0.25 then return end
     ages = ages + tick
     tick = 0
-    if ages >= 20 then
+    if ages >= 20 or (wakeAt and Now() >= wakeAt) then
       ages = 0
       Refresh()
     else
@@ -1061,6 +1373,10 @@ function NS.DetailView.Create(parent)
   NS.Events:Register("SCAN_FAILED", NS.DetailView, OnScanEvent)
   -- A new or cleared search plan changes what the Search button walks.
   NS.Events:Register("SEARCH_CHANGED", NS.DetailView, OnScanEvent)
+
+  -- Party members light up; trips and Passage answers move the rows' state and the banner.
+  NS.Events:Register("PARTY_CHANGED", NS.DetailView, function() RefreshIfShown() end)
+  NS.Events:Register("TRIP_CHANGED", NS.DetailView, function() RefreshIfShown() end)
 
   --- Compact mode: Back button and the map preview in the header.
   function NS.DetailView.SetCompact(on)

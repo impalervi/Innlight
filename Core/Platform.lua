@@ -119,24 +119,75 @@ local function IsPlayerUnit(unit)
   return ok and same and true or false
 end
 
---- The party/raid unit ("party1".."party4", "raid1".."raid40") whose full name matches
---- `fullName` case-insensitively ("First-Surname" link form accepted), else nil. A name
---- without a surname matches a member's first name.
-function NS.Platform.PartyUnitFor(fullName)
-  local wanted = FoldName(fullName)
-  if not wanted then return nil end
-  local firstOnly = not wanted:find(" ", 1, true)
+local function FirstWord(key)
+  return key and key:match("^(%S+)") or nil
+end
+
+local function HasSurname(key)
+  return key ~= nil and key:find(" ", 1, true) ~= nil
+end
+
+--- True when `a` and `b` name the same player: case-insensitive, "First-Surname" link form
+--- accepted. When both names carry a surname the full names must match; only when one side
+--- lacks a surname (some sources give the first name alone) does the first name decide.
+--- `strict` (the summon check): a first-name-only match also needs that first name to be
+--- unambiguous in the group (no other member shares it).
+function NS.Platform.SameName(a, b, strict)
+  local ka, kb = FoldName(a), FoldName(b)
+  if not ka or not kb then return false end
+  if ka == kb then return true end
+  if HasSurname(ka) and HasSurname(kb) then return false end
+  local first = FirstWord(ka)
+  if first ~= FirstWord(kb) then return false end
+  if not strict then return true end
+  local seen = 0
+  for _, member in ipairs(NS.Platform.GroupMembers()) do
+    if FirstWord(FoldName(member.name)) == first then seen = seen + 1 end
+  end
+  return seen <= 1
+end
+
+--- True when the player is in a party or raid.
+function NS.Platform.InGroup()
+  if type(IsInGroup) == "function" then
+    local ok, grouped = pcall(IsInGroup)
+    if ok then return grouped and true or false end
+  end
+  if type(GetNumGroupMembers) == "function" then
+    local ok, n = pcall(GetNumGroupMembers)
+    return ok and (tonumber(n) or 0) > 0 or false
+  end
+  return false
+end
+
+--- The group's members other than the player, as a list of { unit, name } ("First
+--- Surname" where the client gives it).
+function NS.Platform.GroupMembers()
+  local list = {}
   for _, unit in ipairs(GroupUnits()) do
     local exists = type(UnitExists) ~= "function" or UnitExists(unit)
     if exists and not IsPlayerUnit(unit) then
-      local key = FoldName(NS.Platform.UnitFullName(unit))
-      if key then
-        if key == wanted then return unit end
-        if firstOnly and key:match("^(%S+)") == wanted then return unit end
-      end
+      local name = NS.Platform.UnitFullName(unit)
+      if name then list[#list + 1] = { unit = unit, name = name } end
     end
   end
-  return nil
+  return list
+end
+
+--- The party/raid unit ("party1".."party4", "raid1".."raid40") whose name matches
+--- `fullName` (NS.Platform.SameName: case-insensitive, "First-Surname" accepted, a missing
+--- surname on either side matches the first name), else nil. An exact full-name match wins
+--- over a first-name match.
+function NS.Platform.PartyUnitFor(fullName)
+  if not FoldName(fullName) then return nil end
+  local wanted = FoldName(fullName)
+  local loose = nil
+  for _, member in ipairs(NS.Platform.GroupMembers()) do
+    local key = FoldName(member.name)
+    if key == wanted then return member.unit end
+    if not loose and NS.Platform.SameName(member.name, fullName) then loose = member.unit end
+  end
+  return loose
 end
 
 --- True when the player is a mage (the only class that can read the scroll).

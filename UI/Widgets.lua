@@ -115,6 +115,9 @@ local function Backdrop(f, bgAlpha)
   end
 end
 
+--- The tooltip-style backdrop on a BackdropTemplate frame (fallback boxes).
+W.ApplyBackdrop = Backdrop
+
 --- Plays a SOUNDKIT entry by key, if this client has it.
 function W.Sound(key)
   if type(PlaySound) ~= "function" or type(SOUNDKIT) ~= "table" or not SOUNDKIT[key] then return end
@@ -462,7 +465,8 @@ function W.SearchFree()
   return not status.busy and (tonumber(status.cooldown) or 0) <= 0
 end
 
---- Quest-log row highlight under a row; W.SetRowState shows it for hover/selection.
+--- Quest-log row highlight under a row; W.SetRowState shows it for hover/selection, and at
+--- `row.lit` (an alpha) on a row that stays lit (a player in your party), full on hover.
 function W.RowHighlight(row)
   local hl = row:CreateTexture(nil, "BACKGROUND")
   hl:SetTexture(W.ROW_HIGHLIGHT)
@@ -480,7 +484,10 @@ function W.SetRowState(row)
     hl:SetAlpha(0.8)
     hl:Show()
   elseif row.hovered then
-    hl:SetAlpha(0.5)
+    hl:SetAlpha(row.lit and 1 or 0.5)
+    hl:Show()
+  elseif row.lit then
+    hl:SetAlpha(row.lit)
     hl:Show()
   else
     hl:Hide()

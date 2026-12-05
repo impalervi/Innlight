@@ -31,6 +31,18 @@ local function DB()
   return NS.db or NS.DEFAULTS
 end
 
+-- The whisper template shown in the box: the one in use (NS.WhisperTemplate: an untouched
+-- earlier default reads as the current default), else the saved one, else the default.
+local function WhisperText()
+  if type(NS.WhisperTemplate) == "function" then
+    local ok, text = pcall(NS.WhisperTemplate)
+    if ok and type(text) == "string" then return text end
+  end
+  local text = DB().whisper
+  if type(text) ~= "string" then text = NS.DEFAULTS.whisper end
+  return text
+end
+
 -- The tip line's text: the saved one (even blank), else the default.
 local function TipText()
   local text = DB().tipText
@@ -176,10 +188,25 @@ function NS.Settings.Create(parent)
     end, "When off, a mage who requests passage is invited to your party automatically. "
       .. "When on, you get a popup first.", true)
 
+  CheckRow("Leave the party after I arrive", function() return DB().leavePartyAfterTrip end, function(on)
+    DB().leavePartyAfterTrip = on
+  end, "Once the Scroll of Liminal Passage has brought you to a host, Innlight leaves their "
+    .. "party for you.")
+
   CheckRow("Show me on the map", function() return DB().showSelf end, function(on)
     DB().showSelf = on
     if NS.MapView and NS.MapView.Refresh then NS.MapView:Refresh() end
   end)
+
+  CheckRow("Show inn spots on the world map", function() return DB().worldMapSpots ~= false end,
+    function(on)
+      if NS.WorldMapPins and NS.WorldMapPins.SetEnabled then
+        NS.WorldMapPins.SetEnabled(on)
+      else
+        DB().worldMapSpots = on
+      end
+    end, "Our discs on the game's own world map, faint until you point at them. Click one to "
+      .. "open the compact window on that place and search it.", true)
 
   CheckRow("Show the Liminal Network list", function() return DB().showOnlineList ~= false end,
     function(on)
@@ -210,7 +237,7 @@ function NS.Settings.Create(parent)
   whisperEdit:SetPoint("TOPLEFT", whisperBox, "TOPLEFT", 8, -7)
   whisperEdit:SetPoint("BOTTOMRIGHT", whisperBox, "BOTTOMRIGHT", -8, 7)
   whisperEdit:SetFontObject("GameFontHighlightSmall")
-  whisperEdit:SetText(DB().whisper or NS.DEFAULTS.whisper)
+  whisperEdit:SetText(WhisperText())
   whisperBox:SetScript("OnMouseDown", function() whisperEdit:SetFocus() end)
   y = y - 64
 
@@ -365,9 +392,17 @@ function NS.Settings.Create(parent)
     RefreshPreview()
   end
 
+  -- The template box shows the template in use unless it is being typed in.
+  local function RefreshWhisper()
+    if whisperEdit:HasFocus() then return end
+    local text = WhisperText()
+    if whisperEdit:GetText() ~= text then whisperEdit:SetText(text) end
+  end
+
   -- Sync -----------------------------------------------------------------------------------
   local function Sync()
     for _, cb in ipairs(checks) do cb:SetValue(cb.get()) end
+    RefreshWhisper()
     RefreshTip()
   end
   -- Shown: values from the saved settings, laid out for the pane's current size, scrolled

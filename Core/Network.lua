@@ -10,6 +10,12 @@ local warnedMissing = false
 local warnedProtocol = false
 local online = 0 -- hosts on the shared list at the last HostsChanged
 
+-- The no-reasons the library sends in Answered; anything else is recorded as "no".
+local ANSWERS = {
+  busy = true, rest = true, combat = true, no = true, noanswer = true,
+  offline = true, unlisted = true, closed = true,
+}
+
 local function LoadLib()
   if libOk then return true end
   -- LibStub is a table with a __call metamethod, so accept either shape.
@@ -147,25 +153,35 @@ function NS.Network.Init()
     NS.Events:Fire("NETWORK_STATUS")
   end)
 
+  -- Host side: a mage is on the way, stopped, or got here. The UI shows a toast from
+  -- VISITOR(kind, name, mage); chat lines only in debug. `mage` is the library's plain-text
+  -- table (full, zone, level, class) or nil.
   lib.RegisterCallback(NS.Network, "Coming", function(_, name, mage)
-    local zone = (mage and mage.zone) or "?"
-    NS.Print(tostring(name) .. " is on the way from " .. tostring(zone))
+    NS.Debug(tostring(name) .. " is on the way from " .. tostring((mage and mage.zone) or "?"))
+    NS.Events:Fire("VISITOR", "coming", name, mage)
   end)
 
   lib.RegisterCallback(NS.Network, "Cancelled", function(_, name)
-    NS.Print(tostring(name) .. "'s trip was cancelled")
+    NS.Debug(tostring(name) .. "'s trip was cancelled")
+    NS.Events:Fire("VISITOR", "cancelled", name, nil)
   end)
 
   lib.RegisterCallback(NS.Network, "Arrived", function(_, name)
-    NS.Print(tostring(name) .. " arrived")
+    NS.Debug(tostring(name) .. " arrived")
+    NS.Events:Fire("VISITOR", "arrived", name, nil)
   end)
 
+  -- Mage side: the host's add-on answered a Passage request. Recorded on the host
+  -- (host.answer / host.answerAt) and fed to the trip, which fires TRIP_CHANGED.
   lib.RegisterCallback(NS.Network, "Answered", function(_, name, yes, detail)
-    if yes then
-      local via = detail and (", invited by " .. tostring(detail)) or ""
-      NS.Print(tostring(name) .. " said yes" .. via)
+    local answer = yes and "yes" or (ANSWERS[detail] and detail or "no")
+    local leader = yes and NS.Platform.ReadString(detail) or nil
+    NS.Debug(tostring(name) .. " answered " .. answer .. (leader and (", invite from " .. leader) or ""))
+    if NS.Model and NS.Model.SetAnswer then NS.Model.SetAnswer(name, answer) end
+    if NS.Trip and NS.Trip.OnAnswered then
+      NS.Trip.OnAnswered(name, yes and true or false, yes and leader or answer)
     else
-      NS.Print(tostring(name) .. " said no (" .. tostring(detail) .. ")")
+      NS.Events:Fire("TRIP_CHANGED", name, nil, answer)
     end
   end)
 
@@ -239,7 +255,10 @@ function NS.Network.Status()
   }
 end
 
---- Passthrough to lib:Ask(name). Prints the final yes/no via the Answered callback.
+--- Asks `name` for passage (lib:Ask) and, when the ask went out, starts the trip in state
+--- "requested" (NS.Trip.Start, source "passage"). The answer arrives through Answered:
+--- host.answer, then TRIP_CHANGED. Returns ok, why (why from the library: "notlisted",
+--- "asking", "notmage"; or "nolib", "error").
 function NS.Network.Ask(name)
   if not libOk or not lib then
     NS.Print("the shared network is unavailable")
@@ -250,7 +269,16 @@ function NS.Network.Ask(name)
     NS.Print("Ask failed: " .. tostring(result))
     return false, "error"
   end
+  if result and NS.Trip and NS.Trip.Start then NS.Trip.Start(name, "passage") end
   return result, why
+end
+
+--- Passthrough to lib:Cancel(name): withdraws an ask or a said-yes trip. True when the
+--- library had one.
+function NS.Network.Cancel(name)
+  if not libOk or not lib then return false end
+  local ok, result = pcall(lib.Cancel, lib, name)
+  return ok and result and true or false
 end
 
 --- Passthrough to lib:Arrived(name): tells the host the player got there. True when the

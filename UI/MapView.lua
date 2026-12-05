@@ -474,6 +474,17 @@ ComputeVisiblePins = function(toMapID)
   return out
 end
 
+--- The pins of any uiMapID, exactly as this map would draw them there: { dest, x, y }
+--- entries (town and zone discs on a zone map, aggregate zone discs on a continent or the
+--- world, "?" suggestion discs). UI/WorldMapPins.lua draws them on Blizzard's world map.
+--- Never errors: an empty list when the model is not ready or the projection fails.
+function NS.MapView.VisiblePinsFor(mapID)
+  if not mapID or not NS.Model or type(NS.Model.destinations) ~= "table" then return {} end
+  local ok, pins = pcall(ComputeVisiblePins, mapID)
+  if ok and type(pins) == "table" then return pins end
+  return {}
+end
+
 -- ---------------------------------------------------------------------------------------
 -- Canvas engine: data provider
 -- ---------------------------------------------------------------------------------------

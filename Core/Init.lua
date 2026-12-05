@@ -17,14 +17,24 @@ NS.DEFAULTS = {
   confirmVisitors = false,   -- lib:SetInviteCheck popup
   -- Ask never whispers (the library asks over the network); the template below is only
   -- for the explicit Whisper button.
-  whisper = "Hi {name}! Could I liminal-passage to you in {town}? {tip}",
+  whisper = "Hi {name}! Could you please stay at the inn in {town} for a moment so I can teleport to you? {tip}",
   tipText = "I'll tip you on arrival!", -- {tip} in the whisper; empty means no tip
   showSelf = true,           -- show own position on the map
   showOnlineList = true,     -- list the Liminal Network section (network players in unsearched places)
   window = { x = nil, y = nil }, -- saved window position
+  worldMapSpots = true,      -- our inn discs on Blizzard's world map (UI/WorldMapPins.lua)
   debug = false,             -- bootstrap chatter and the auto diagnostic dump
   compact = false,           -- compact window: no map, search + list + detail with a map preview
+  leavePartyAfterTrip = false, -- leave the group on arrival when it was joined only for the trip
 }
+
+-- Earlier default whispers: a saved template still equal to one of them follows the new
+-- default (once; an edited template is kept).
+local OLD_WHISPERS = {
+  "Hi {name}! Could I liminal-passage to you in {town}? {tip}",
+  "Hi {name}! Could I liminal-passage to you in {town}?",
+}
+local WHISPER_DEFAULT = 2 -- version of NS.DEFAULTS.whisper (1 = the OLD_WHISPERS era)
 
 function NS.Debug(msg)
   if NS.db and NS.db.debug then NS.Print(msg) end
@@ -82,7 +92,7 @@ local function MergeDefaults(dst, src)
 end
 
 -- One-time moves of renamed settings, run before the defaults fill the gaps.
-local function Migrate(db)
+local function Migrate(db, isNew)
   -- listMe ("list me as a host", off by default) became shareLocation (on by default).
   -- The old switch was never a real opt-out (it only defaulted off), so it is dropped
   -- without carrying its value over; sharing starts on and can be turned off in settings.
@@ -107,12 +117,29 @@ local function Migrate(db)
   end
   db.tipType = nil
   db.tipGold = nil
+  -- The whisper asks the host to stay at the inn (it no longer names the passage). A saved
+  -- template still equal to an earlier default follows the current one. whisperDefault
+  -- records the default version the DB was moved to; it is set only when a move happened
+  -- (or the DB is new), so a later default (WHISPER_DEFAULT + 1, its predecessor added to
+  -- OLD_WHISPERS) migrates again.
+  db.whisperMigrated = nil
+  if (tonumber(db.whisperDefault) or 0) < WHISPER_DEFAULT then
+    local moved = isNew
+    for _, old in ipairs(OLD_WHISPERS) do
+      if db.whisper == old then
+        db.whisper = nil
+        moved = true
+      end
+    end
+    if moved then db.whisperDefault = WHISPER_DEFAULT end
+  end
 end
 
 local function OnAddonLoaded(name)
   if name ~= ADDON then return end
-  InnlightDB = InnlightDB or {}
-  Migrate(InnlightDB)
+  local isNew = type(InnlightDB) ~= "table" or next(InnlightDB) == nil
+  if type(InnlightDB) ~= "table" then InnlightDB = {} end
+  Migrate(InnlightDB, isNew)
   MergeDefaults(InnlightDB, NS.DEFAULTS)
   NS.db = InnlightDB
 end
@@ -364,6 +391,8 @@ local function PrintHelp()
   NS.Print("/inn share on|off - share where you rest so mages can teleport to you")
   NS.Print("/inn scan <zone or town> - search that zone or town for players (one /who)")
   NS.Print("/inn compact - switch between the compact and the full window")
+  NS.Print("/inn trip - print the current trip (requested, invited, party, cast, summoned, arrived)")
+  NS.Print("/inn cancel - cancel the current trip")
   NS.Print("/inn debug - toggle debug chatter")
   NS.Print("/inn mapdebug - print map canvas internals")
   NS.Print("/inn probe [mapID] [fileID] - list file ids a map would load, flag a match")
@@ -379,6 +408,22 @@ local function PrintStatus()
   NS.Print("listed: " .. tostring(status.listed) .. listedWhy)
   NS.Print("connected: " .. tostring(status.connected) .. connectedWhy)
   NS.Print("online: " .. tostring(status.online or 0) .. ", hosts shown: " .. tostring(status.hosts or 0))
+end
+
+local function PrintTrip()
+  local trip = NS.Trip and NS.Trip.Status and NS.Trip.Status()
+  if not trip then
+    NS.Print("no trip under way")
+    return
+  end
+  local label = (NS.Trip.Label and NS.Trip.Label(trip.state)) or tostring(trip.state)
+  local ago = trip.since and (", " .. math.max(0, time() - trip.since) .. "s ago") or ""
+  local detail = trip.detail and (" (" .. tostring(trip.detail) .. ")") or ""
+  NS.Print("trip to " .. tostring(trip.host) .. ": " .. label .. detail .. " [" .. tostring(trip.source) .. ago .. "]")
+  if trip.unit and NS.Trip.CanTeleportTo then
+    local ok, why = NS.Trip.CanTeleportTo(trip.host)
+    NS.Print("  scroll: " .. (ok and "ready" or tostring(NS.Trip.Explain(why) or why)))
+  end
 end
 
 local function SlashHandler(msg)
@@ -446,6 +491,11 @@ local function SlashHandler(msg)
         NS.Print("unknown zone or town: \"" .. rest .. "\"")
       end
     end
+  elseif cmd == "trip" then
+    PrintTrip()
+  elseif cmd == "cancel" then
+    local ok = NS.Trip and NS.Trip.Cancel and NS.Trip.Cancel("cancelled")
+    NS.Print(ok and "trip cancelled" or "no trip to cancel")
   elseif cmd == "help" then
     PrintHelp()
   else

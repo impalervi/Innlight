@@ -291,22 +291,81 @@ secure button only.
 
 ### 4.6 Trip (`Core/Trip.lua`)
 
-The scroll takes a mage to ANY party member resting at an inn or city.
+The scroll takes a mage to ANY party member resting at an inn or city. Core keeps one trip
+at a time as state the UI renders; nothing here reads the scroll (only a secure button the
+player clicks does) and **nothing accepts a party invite**: the player clicks the game's own
+invite dialog. The one thing taken for the player is the summon, and only from the host
+within 2 minutes of the player reading the scroll.
 
 - `NS.Trip.CanTeleportTo(fullName) -> ok, why`, why in `"notmage" | "noscroll" |
   "notresting" | "notinparty" | "combat"` (checked in that order; resting is the player's
   own `IsResting()`). `NS.Trip.Explain(why)` gives the tooltip sentence.
-- `NS.Trip.MacroFor(fullName)` -> `/use [@partyN,exists,nocombat] item:213548` (or `@raidN`)
-  for the unit `NS.Platform.PartyUnitFor` finds; nil when they are not in the group. The
-  scroll targets the unit directly: no `/target` line. Only the unit token and item id go in
-  the macro, never a name another player sent. The UI sets it on a secure button out of combat.
-- Names: `NS.Platform.UnitFullName(unit)` builds "First Surname" from Forever's two
-  `UnitName` returns; `PartyUnitFor` matches case-insensitively ("First-Surname" accepted).
-- Later (not wired yet): invite acceptance, `CONFIRM_SUMMON` check, arrival detection ->
-  `NS.Trip.Arrived(name)` (-> `lib:Arrived`), any abort -> `lib:Cancel(name)`.
+- `NS.Trip.InParty(fullName) -> unit|nil` and `NS.Model.HostInParty(host|name) -> unit|nil`
+  (`NS.Platform.PartyUnitFor`: case-insensitive, "First-Surname" accepted; two full names
+  must match in full, and only a name missing its surname matches on the first name; an
+  exact full name wins). `NS.Platform.SameName(a, b, strict)`: `strict` (the summoner check)
+  also requires a first-name-only match to be unambiguous in the group.
+- `NS.Trip.MacroFor(fullName)` -> `"/target partyN\n/use [@partyN,nocombat] item:213548"`
+  (or `raidN`); nil when they are not in the group. Only the unit token and item id go in the
+  macro, never a name another player sent. The UI sets it on a secure button out of combat.
+- States, forward only: `requested` (Passage sent) -> `invited` (the library's yes, detail =
+  who invites; or `PARTY_INVITE_REQUEST` from the host or that leader) -> `party` (host in
+  the group, detail = unit; `Start` and a Passage answer re-check the roster at once, so a
+  host already in the group reaches it with no roster event) -> `cast`
+  (`UNIT_SPELLCAST_START/SUCCEEDED` on the player whose spell id is the scroll's
+  (`C_Item.GetItemSpell(213548)` -> name, spellID; table or bare id accepted), else whose
+  spell name is the item's spell name or contains "Liminal"; or the scroll count dropping by
+  one) -> `summoned` (`CONFIRM_SUMMON` whose summoner is the host by the strict name check,
+  **only while the trip is `cast` and the cast was at most 2 minutes ago**:
+  `C_SummonInfo.ConfirmSummon` in pcall, falling back to the globals; detail `"confirm"`
+  when the call failed and the popup is left for the player. In every other state, a summon
+  from the host (warlock, meeting stone, ritual, a stale cast) is left to the player and
+  ConfirmSummon is never called) -> `arrived`. From `cast` on, until the trip expires, the
+  position is sampled every second and on `ZONE_CHANGED_NEW_AREA` / `PLAYER_ENTERING_WORLD`:
+  a teleport (a jump of more than 100 yards or a continent change; on a zone event with no
+  comparable position, the zone change itself) is the arrival only when a summon from the
+  host was taken in the last 60 s: our ConfirmSummon worked, or the host's popup closed
+  early (`GetSummonConfirmTimeLeft`, guarded, went from > 1.5 s to 0: the player clicked it,
+  however late). With no popup timer on the client, a teleport while `summoned` counts.
+  `CANCEL_SUMMON` after the host's popup (not within 10 s of our own confirm) ends the trip
+  (`NS.Trip.Cancel("declined")`: TRIP_CHANGED(host, nil, "declined"), lib `Cancel` for a
+  Passage trip). On arrival: `NS.Network.Arrived(name)` (lib `Arrived`), then
+  `C_PartyInfo.LeaveParty()` when `db.leavePartyAfterTrip` (default off) and the player was
+  not grouped when the trip started. An arrived trip shows for 30 s, then clears. No
+  progress for 10 minutes cancels it.
+- `NS.Trip.Start(fullName, source)`: source `"passage"` (from `NS.Network.Ask`, state
+  `requested`) or `"manual"`. Manual trips start by themselves for a mage with no trip under
+  way: an invite from a listed host (any destination) -> `invited`; a listed host joining
+  the group -> `party`. "Joining" is relative to a roster snapshot: the first
+  `PLAYER_ENTERING_WORLD` after a login or /reload takes the baseline (roster checks in the
+  next 5 s only record), and each roster check compares with the previous snapshot, so
+  members already in the group before a /reload never start one. Not for a mage on the way
+  to the player (VISITOR coming), nor while a visitor who arrived or cancelled, or a host
+  whose trip just ended, is still in the group (the quiet list). A manual `invited` trip
+  clears on `PARTY_INVITE_CANCEL` ("invitecancel") or 60 s after the invite with no group
+  change ("noinvite").
+- `NS.Trip.Status() -> { host, state, since (time()), detail, source, leader, unit }` or nil
+  when there is no trip; `NS.Trip.StateFor(fullName) -> state, detail`;
+  `NS.Trip.Label(state)`; `NS.Trip.Cancel()` clears it and calls lib `Cancel` for a Passage
+  trip. `/inn trip` prints it, `/inn cancel` cancels.
+- Events: `TRIP_CHANGED(fullName, state, detail)` on every change (state nil = trip ended,
+  detail the reason: an answer such as `"busy"`, `"cancelled"`, `"expired"`, `"done"`,
+  `"declined"`, `"invitecancel"`, `"noinvite"`);
+  `PARTY_CHANGED` once per frame after `GROUP_ROSTER_UPDATE` / invite events.
+- Passage answers (`Core/Network.lua`): `Answered` records `host.answer` (`"yes" | "busy" |
+  "rest" | "combat" | "no" | "noanswer" | "offline" | "unlisted" | "closed"`) and
+  `host.answerAt` (kept across rebuilds for 15 minutes), feeds the trip (a no ends a trip
+  still `requested`) and fires `TRIP_CHANGED`. Chat lines only in debug.
 
-Host side: `Coming`/`Cancelled`/`Arrived` print a chat line; with `confirmVisitors` on, the
-popup above decides each invite.
+Host side: `Coming`/`Cancelled`/`Arrived` fire `VISITOR(kind, name, mage)` (kind
+`"coming" | "cancelled" | "arrived"`) for the UI toast, chat only in debug; with
+`confirmVisitors` on, the popup above decides each invite. A visitor that arrived or
+cancelled goes on the quiet list (kept while they are in the group), so the mage now
+resting and listed in the player's party does not start a trip of the player's.
+
+UI (`UI/DetailView.lua`): the trip banner shows for any trip under way, whatever destination
+is shown; the Passage icon rests (dimmed) while a trip to that host is under way in any
+state, so a second click cannot get the library's "asking".
 
 ### 4.7 Scan (`Core/Scan.lua`, v0.3)
 
@@ -547,6 +606,28 @@ list status dots, class icons, minimap-button pins), never home-made circles.
     icon is cropped to 0.08-0.92 inside a 1 px `WHITE8x8` border at 20 % black, with the
     additive white-square hover (`WHITE8x8` at 18 %). Hovering a row (or its icons) shows the
     quest-log highlight at 0.5. "No players known here yet. Search it to look." / "Looking for players…" when empty.
+  - Party: a player in your group (`NS.Model.HostInParty(host)`, else
+    `NS.Platform.PartyUnitFor`) keeps the quest-log highlight at 0.35 for good (1.0 on hover,
+    `row.lit` in `W.SetRowState`), "in your party" in gold in the meta line, and a bright
+    Teleport icon. Rows follow `PARTY_CHANGED` (and `GROUP_ROSTER_UPDATE`).
+  - Trip and answer state: while a Passage answer (`host.answer` / `host.answerAt`, shown up
+    to 15 min) or a trip (`NS.Trip.StateFor(full)`, `NS.Trip.Status()`) is on, a short state
+    replaces the age in the meta line: a trip past the answer first ("In your party · use
+    Teleport", "Scroll used…", "Summon accepted…" in gold, "Arrived" in green), then the
+    answer ("Invited by <leader>" in gold while the trip is on; "Busy, try later", "Not
+    resting", "In combat", "Declined", "No answer", "Offline", "No longer listed" in grey),
+    then an early trip state ("Request sent…", "Invite pending"; labels unknown to the UI come
+    from `NS.Trip.Label`). An answer older than a new request does not count. In your party,
+    with the trip possible (`NS.Trip.CanTeleportTo`) but the scroll not usable yet
+    (`C_Item.IsUsableItem(213548)`, else `IsUsableItem`), it reads grey "waiting for them to
+    rest at an inn". The level drops when the line would be cut. Rows follow `TRIP_CHANGED`
+    and `DESTINATIONS_CHANGED`. The Passage icon rests (dimmed, the click does nothing, the
+    tooltip says why) while a request waits for its answer (trip "requested", no answer) and
+    for 60 s after a "no" or "busy", waking on time.
+  - Trip banner: when `NS.Trip.Status().host` is one of the destination's players, one line
+    over the players, "Trip to <name>: <state>" (`GameFontHighlightSmall`, state coloured as
+    above), with a 64 px "Cancel" `UIPanelButtonTemplate` on its right calling
+    `NS.Trip.Cancel()` (hidden without it). Gone when there is no trip.
   - Search (a /who), fixed at the bottom, under a 1 px `WHITE8x8` divider at 25 % white: a
     full-width 28 px button. With a current search plan, and the selected destination one
     of its steps (or nothing selected), the button walks the plan, one /who per click (every
@@ -570,10 +651,14 @@ list status dots, class icons, minimap-button pins), never home-made circles.
     <place>. Shows who is there right now. The game allows one search every few seconds."
     Player rows keep "scanned 2m ago" for players found that way.
 - Teleport: shown on every row; desaturated at 40 % alpha (the mouse stays on for the
-  tooltip) while `NS.Trip.CanTeleportTo(full)` is false, the tooltip giving
-  `NS.Trip.Explain(why)` (its "read the scroll" shown as "use the scroll"). The click is one `SecureActionButtonTemplate` button shared by all
+  tooltip) while `NS.Trip.CanTeleportTo(full)` is false and the player is not in your party,
+  the tooltip giving `NS.Trip.Explain(why)` (its "read the scroll" shown as "use the
+  scroll") over the grey description. Tooltip "Teleport" / "Targets <name> and uses the
+  Scroll of Liminal Passage on them. Both of you must be resting at an inn or city." The
+  click is one `SecureActionButtonTemplate` button shared by all
   rows (`type` "macro", `RegisterForClicks("LeftButtonUp")`, `PreClick` sets `macrotext`
-  from `NS.Trip.MacroFor(full)` unless `InCombatLockdown()`). It is parented to `UIParent`
+  from `NS.Trip.MacroFor(full)` unless `InCombatLockdown()`: "/target partyN" then
+  "/use [@partyN,nocombat] item:213548"). It is parented to `UIParent`
   and laid over a row's Teleport icon only while the mouse is on it and teleporting is
   possible, out of combat; `PLAYER_REGEN_DISABLED` unanchors and hides it. So no protected
   frame sits inside the window, which stays free to refresh, scroll, move and close on
@@ -602,6 +687,18 @@ list status dots, class icons, minimap-button pins), never home-made circles.
   sidebar in both window sizes, above the list's search layer, its scroll area filling the
   pane between the title and Back and the About block; the window keeps whether it is open
   across mode switches.
+- Visitor toast (host side, registered at load, no window needed): `VISITOR(kind, name,
+  mage)` shows a small box near the top centre of the screen (`TooltipBorderedFrameTemplate`,
+  else `InsetFrameTemplate`, else the tooltip backdrop; `HIGH` strata) for 8 s, fading in
+  and out with `NS.Style.Fade`: "coming" reads "<Name> (<Class> <level>) is on the way to
+  you" (`GameFontNormal`, the name in its class colour) over a grey "Stay at the inn until
+  they arrive"; "arrived" reads "<Name> arrived"; "cancelled" "<Name> is no longer coming".
+  One at a time (a new one replaces the old), a click hides it, never on screen in combat:
+  one arriving then, or one showing when combat starts, waits for `PLAYER_REGEN_ENABLED`.
+  Chat prints no visitor lines or Passage answers.
+- Settings: "Leave the party after I arrive" (`db.leavePartyAfterTrip`). The whisper
+  template box and its Preview show the template in use (`NS.WhisperTemplate()`): a saved
+  template still equal to an earlier default follows the current default.
 - Settings About block (pinned to the bottom of the Settings pane in both window sizes,
   outside its scroll area, section 6): a faint 1 px rule (`WHITE8x8`, 12 % white), "Innlight
   v<NS.ADDON_VERSION>" (`GameFontNormal`), then "by <NS.ADDON_AUTHOR>
@@ -695,7 +792,8 @@ lines and the preview backdrop.
 ### 5.4 Motion
 
 - Map: Blizzard's own canvas; selecting a destination opens its zone map.
-- Fades only: the window fades in. No bounce, no flipbooks.
+- Fades only: the window fades in, the visitor toast fades in and out. No bounce, no
+  flipbooks.
 
 ### 5.5 Compact mode
 
@@ -745,6 +843,26 @@ gives way); the hint heads the list inset.
   only when the map changes. Town-level destinations get a 22 px pin (the same template,
   scaled) at `dest.x, dest.y`; zone-level ones get none. `NS.MapPreview.Show(dest)` /
   `Hide()`. Hidden in full mode.
+
+### 5.6 Spots on the game's world map (`UI/WorldMapPins.lua`)
+
+- Our discs also appear on Blizzard's own world map (`WorldMapFrame`): a data provider of
+  ours (`MapCanvasDataProviderMixin`, added once with `WorldMapFrame:AddDataProvider` at
+  login or when `Blizzard_WorldMap` loads) draws, for the map shown, exactly the pins our map
+  would draw there (`NS.MapView.VisiblePinsFor(mapID)`: town discs, aggregate zone discs,
+  "?" discs). Dungeon and orphan maps get none.
+- `InnlightWorldPinTemplate` inherits `InnlightPinTemplate`'s art; its mixin
+  (`InnlightWorldPinMixin`, built from `InnlightPinMixin`) sits at alpha 0.55 and goes fully
+  opaque with the usual tooltip on hover. Frame level: `PIN_FRAME_LEVEL_AREA_POI`. Its
+  pass-through calls (`SetPassThroughButtons`, `SetPropagateMouseClicks`) are no-ops, since
+  they are protected when the map opens through the M key.
+- A left click calls `NS.Window.OpenCompactAt(dest)`: the window switches to compact mode,
+  fires `SEARCH_REQUESTED` like a search-box pick (a "?" disc: its town, a capital by its
+  zone; an aggregate disc: the zone's primary town; a destination: its place and key), then
+  shows. The /who stays inside the click. Blizzard's map is never navigated or touched.
+- Redrawn on `DESTINATIONS_CHANGED` only while the world map is open; otherwise marked stale
+  and redrawn when it opens. Setting `worldMapSpots` (default on, "Show inn spots on the
+  world map") removes them at once when turned off.
 
 ## 6. Settings pane
 

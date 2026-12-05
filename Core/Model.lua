@@ -34,6 +34,12 @@ local scanTicker = nil
 local currentSearch = nil
 local searchKeys = {}
 
+-- Passage answers by name key (NameKey of the name the library gave): { answer, at }.
+-- Rebuild copies them onto the matching hosts as host.answer / host.answerAt, so an answer
+-- survives the host list being rebuilt. Kept for ANSWER_TTL seconds.
+local answers = {}
+local ANSWER_TTL = 15 * 60
+
 -- Every key Rebuild keeps: NS.Model.keepKeys plus the selected NS.Model.keepKey.
 local function KeptKeys()
   local keep = {}
@@ -380,6 +386,64 @@ local function SameName(scanKey, netKey)
   return netKey:match("^(%S+)") == scanKey
 end
 
+-- Copies a recorded, unexpired passage answer onto host entry `h` (answer, answerAt).
+local function StampAnswer(h)
+  if type(h) ~= "table" then return end
+  local hk = NameKey(h.full) or NameKey(h.name)
+  if not hk then return end
+  local now = time()
+  for key, rec in pairs(answers) do
+    if now - (rec.at or 0) > ANSWER_TTL then
+      answers[key] = nil
+    elseif key == hk or SameName(key, hk) or SameName(hk, key) then
+      h.answer, h.answerAt = rec.answer, rec.at
+      return
+    end
+  end
+end
+
+--- Records a passage answer for `name` ("yes", "busy", "rest", "combat", "no", "noanswer",
+--- "offline", "unlisted", "closed") and stamps it on every matching host now (host.answer,
+--- host.answerAt); later rebuilds keep it for 15 minutes. Fires nothing: NS.Network fires
+--- TRIP_CHANGED right after.
+function NS.Model.SetAnswer(name, answer)
+  local key = NameKey(name)
+  if not key or type(answer) ~= "string" then return end
+  answers[key] = { answer = answer, at = time() }
+  for _, dest in pairs(NS.Model.destinations) do
+    for _, h in ipairs(dest.hosts or {}) do
+      if NS.Platform.SameName(h.full or h.name, name) then
+        h.answer, h.answerAt = answer, answers[key].at
+      end
+    end
+  end
+end
+
+--- The first host entry (any destination) naming `name`, and its destination, else nil.
+--- Full-name matches win over first-name matches (NS.Platform.SameName).
+function NS.Model.FindHost(name)
+  if not NameKey(name) then return nil end
+  local loose, looseDest
+  for _, dest in pairs(NS.Model.destinations) do
+    for _, h in ipairs(dest.hosts or {}) do
+      local full = h.full or h.name
+      if NameKey(full) == NameKey(name) then return h, dest end
+      if not loose and NS.Platform.SameName(full, name) then loose, looseDest = h, dest end
+    end
+  end
+  return loose, looseDest
+end
+
+--- The party/raid unit of `host` (a host entry or a name) when they are in the player's
+--- group, else nil. Full-name compare, case-insensitive, tolerant of a missing surname on
+--- either side.
+function NS.Model.HostInParty(host)
+  local name = host
+  if type(host) == "table" then name = host.full or host.name end
+  if type(name) ~= "string" then return nil end
+  return NS.Platform.PartyUnitFor(name)
+end
+
 --- Orders a destination's host list in place and returns it: network hosts first, in the
 --- order the library returned them, then scanned players in the order /who returned them.
 --- Never sorts by level or name.
@@ -477,6 +541,7 @@ function NS.Model.Rebuild()
       x = host.x,
       y = host.y,
     })
+    StampAnswer(dest.hosts[#dest.hosts])
     dest.updated = time()
   end
 
@@ -546,6 +611,7 @@ function NS.Model.Rebuild()
           source = "scan",
           scannedAt = entry.scannedAt,
         })
+        StampAnswer(dest.hosts[#dest.hosts])
         dest.updated = math.max(dest.updated or 0, entry.scannedAt or 0)
       end
     end

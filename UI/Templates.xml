@@ -81,6 +81,11 @@
     </Layers>
   </Frame>
 
+  <!-- The same disc on Blizzard's world map (WorldMapFrame): every art region of
+       InnlightPinTemplate, inherited, with InnlightWorldPinMixin (UI/WorldMapPins.lua) on top
+       of InnlightPinMixin. The mixin draws it half transparent until hovered. -->
+  <Frame name="InnlightWorldPinTemplate" inherits="InnlightPinTemplate" mixin="InnlightWorldPinMixin" virtual="true" enableMouse="true"/>
+
   <!-- The player's own position: the friends-list "online" dot, 16px, tinted with the
        player's class colour by the mixin. Hover-only ("This is you!" tooltip): the mixin
        enables mouse motion, not clicks, so clicks pass through to the map. -->

@@ -835,6 +835,35 @@ function NS.Window.Show()
   if ui.scroll then ui.scroll.Refresh() end
 end
 
+-- What a disc's click searches: SEARCH_REQUESTED(zoneID, townName|nil, destKey|nil), the
+-- same arguments our own map's pins send. A capital is searched by its zone (no town).
+local function SearchOf(dest)
+  if dest.suggestion then
+    return dest.zoneID or dest.mapID, (not dest.city) and dest.town or nil, nil
+  end
+  if dest.isAggregate then
+    local primary = NS.Model and type(NS.Model.PrimaryTown) == "function"
+      and NS.Model.PrimaryTown(dest.mapID) or nil
+    local town = primary and not primary.city and type(primary.name) == "string" and primary.name or nil
+    return dest.mapID, town, nil
+  end
+  return dest.mapID, (dest.level == "town" and not dest.city) and dest.town or nil, dest.key
+end
+
+--- A disc clicked on Blizzard's world map (UI/WorldMapPins.lua): the window opens in compact
+--- mode on that place, searched like a pick from the search box. The search goes out first,
+--- inside the click (SEARCH_REQUESTED is handled synchronously by UI/ListView.lua), and the
+--- window is shown after it: Show joins the network channel, which must not come between the
+--- click and SendWho (the same order as /inn scan).
+function NS.Window.OpenCompactAt(dest)
+  if type(dest) ~= "table" then return end
+  if not NS.Window.Create() then return end
+  if not IsCompact() then NS.Window.SetCompact(true) end
+  local zoneID, townName, destKey = SearchOf(dest)
+  if zoneID then NS.Events:Fire("SEARCH_REQUESTED", zoneID, townName, destKey) end
+  if not frame:IsShown() then NS.Window.Show() end
+end
+
 function NS.Window.Hide()
   if frame then frame:Hide() end -- OnHide releases the network
 end
@@ -849,4 +878,171 @@ end
 
 function NS.Window.IsShown()
   return frame ~= nil and frame:IsShown()
+end
+
+-- Visitor toast (host side) ---------------------------------------------------------------
+-- VISITOR(kind, name, mage) from Core: a small bordered box near the top centre of the
+-- screen for TOAST_SECONDS: "Jaina (Mage 60) is on the way to you" over a grey "Stay at the
+-- inn until they arrive" ("coming"), "Jaina arrived", "Jaina is no longer coming". One at a
+-- time, a new one replaces the old; a click hides it. Never shown in combat: one arriving
+-- then (or one on screen when combat starts) waits for PLAYER_REGEN_ENABLED. Registered at
+-- load, so it works without the window ever being opened.
+
+local TOAST_SECONDS = 8
+local TOAST_MIN_W, TOAST_MAX_W = 240, 460
+local TOAST_FADE_IN, TOAST_FADE_OUT = 0.2, 0.4
+local TOAST_OWNER = {}
+
+local toast = nil          -- the frame, built on first use
+local toastToken = 0       -- bumps on every show / hide, so stale timers do nothing
+local toastShown = nil     -- the entry on screen
+local toastPending = nil   -- the latest entry held back by combat
+
+local function ToastCombat()
+  if type(InCombatLockdown) == "function" and InCombatLockdown() then return true end
+  if type(UnitAffectingCombat) == "function" then
+    local ok, fighting = pcall(UnitAffectingCombat, "player")
+    if ok and fighting then return true end
+  end
+  return false
+end
+
+-- Text another player sent: a "|" in it cannot start an escape sequence.
+local function ToastPlain(s)
+  return (tostring(s):gsub("|", "||"))
+end
+
+local function ToastAfter(seconds, fn)
+  if C_Timer and C_Timer.After then C_Timer.After(seconds, fn) end
+end
+
+local HideToast -- defined below; a click on the toast calls it
+
+local function EnsureToast()
+  if toast then return toast end
+  local f, template = W.Make("Frame", UIParent, nil, "TooltipBorderedFrameTemplate", "InsetFrameTemplate", "BackdropTemplate")
+  if template == "BackdropTemplate" or not template then W.ApplyBackdrop(f, 0.92) end
+  f:SetFrameStrata("HIGH")
+  f:SetClampedToScreen(true)
+  f:SetSize(TOAST_MIN_W, 48)
+  f:SetPoint("TOP", UIParent, "TOP", 0, -120)
+  f:EnableMouse(true)
+  f:SetScript("OnMouseUp", function() HideToast(true) end) -- a click closes it
+
+  f.title = W.Text(f, "GameFontNormal")
+  f.title:SetJustifyH("CENTER")
+  f.title:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -11)
+  f.title:SetPoint("TOPRIGHT", f, "TOPRIGHT", -14, -11)
+  f.note = W.Text(f, "GameFontDisableSmall")
+  f.note:SetJustifyH("CENTER")
+  f.note:SetPoint("TOPLEFT", f.title, "BOTTOMLEFT", 0, -5)
+  f.note:SetPoint("TOPRIGHT", f.title, "BOTTOMRIGHT", 0, -5)
+
+  f:Hide()
+  toast = f
+  return f
+end
+
+HideToast = function(now)
+  if not toast or not toast:IsShown() then return end
+  toastToken = toastToken + 1
+  toastShown = nil
+  if now then
+    toast:Hide()
+    return
+  end
+  local token = toastToken
+  NS.Style.Fade(toast, 0, TOAST_FADE_OUT)
+  ToastAfter(TOAST_FADE_OUT + 0.05, function()
+    if token == toastToken and toast then toast:Hide() end
+  end)
+end
+
+local function TextWidth(fs)
+  if type(fs.GetUnboundedStringWidth) == "function" then
+    local ok, w = pcall(fs.GetUnboundedStringWidth, fs)
+    if ok and tonumber(w) then return w end
+  end
+  return fs:GetStringWidth() or 0
+end
+
+-- entry = { title, note (or nil) }
+local function ShowToast(entry)
+  if ToastCombat() then
+    toastPending = entry
+    return
+  end
+  toastPending = nil
+  local f = EnsureToast()
+  toastToken = toastToken + 1
+  local token = toastToken
+  toastShown = entry
+
+  f.title:SetText(entry.title)
+  f.note:SetText(entry.note or "")
+  f.note:SetShown(entry.note ~= nil)
+  local width = math.max(TextWidth(f.title), entry.note and TextWidth(f.note) or 0) + 32
+  f:SetWidth(math.max(TOAST_MIN_W, math.min(TOAST_MAX_W, math.ceil(width))))
+  f:SetHeight(entry.note and 50 or 34)
+
+  f:SetAlpha(0)
+  f:Show()
+  NS.Style.Fade(f, 1, TOAST_FADE_IN)
+  ToastAfter(TOAST_SECONDS, function()
+    if token == toastToken then HideToast(false) end
+  end)
+end
+
+-- "Jaina (Mage 60)": the name in its class colour, then the class and level known.
+local function VisitorTitle(name, mage)
+  mage = type(mage) == "table" and mage or {}
+  local read = NS.Platform and NS.Platform.ReadString
+  local full = (read and read(mage.full)) or (type(name) == "string" and name) or nil
+  local short = full and NS.Platform.ShortName(full) or "Someone"
+  local who = ToastPlain(short)
+  local class = type(mage.class) == "string" and mage.class ~= "" and mage.class or nil
+  if class then
+    local c = NS.Platform.ClassColor(class)
+    if c and c.r then
+      who = string.format("|cff%02x%02x%02x", math.floor(c.r * 255 + 0.5), math.floor(c.g * 255 + 0.5),
+        math.floor(c.b * 255 + 0.5)) .. who .. "|r"
+    end
+  end
+  local parts = {}
+  if class then
+    local names = type(LOCALIZED_CLASS_NAMES_MALE) == "table" and LOCALIZED_CLASS_NAMES_MALE or {}
+    local label = type(names[class]) == "string" and names[class] or (class:lower():gsub("^%l", string.upper))
+    parts[#parts + 1] = ToastPlain(label)
+  end
+  local level = tonumber(mage.level)
+  if level then parts[#parts + 1] = tostring(level) end
+  return who, (#parts > 0) and (" (" .. table.concat(parts, " ") .. ")") or ""
+end
+
+NS.Events:Register("VISITOR", TOAST_OWNER, function(kind, name, mage)
+  local who, about = VisitorTitle(name, mage)
+  if kind == "coming" then
+    ShowToast({ title = who .. about .. " is on the way to you", note = "Stay at the inn until they arrive" })
+  elseif kind == "arrived" then
+    ShowToast({ title = who .. " arrived" })
+  elseif kind == "cancelled" then
+    ShowToast({ title = who .. " is no longer coming" })
+  end
+end)
+
+do
+  local events = CreateFrame("Frame")
+  events:RegisterEvent("PLAYER_REGEN_DISABLED")
+  events:RegisterEvent("PLAYER_REGEN_ENABLED")
+  events:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_REGEN_DISABLED" then
+      -- Off the screen for the fight; shown again (in full) once it is over.
+      if toast and toast:IsShown() then
+        toastPending = toastShown or toastPending
+        HideToast(true)
+      end
+    elseif toastPending then
+      ShowToast(toastPending)
+    end
+  end)
 end
