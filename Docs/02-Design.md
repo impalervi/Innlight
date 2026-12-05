@@ -852,17 +852,28 @@ gives way); the hint heads the list inset.
   would draw there (`NS.MapView.VisiblePinsFor(mapID)`: town discs, aggregate zone discs,
   "?" discs). Dungeon and orphan maps get none.
 - `InnlightWorldPinTemplate` inherits `InnlightPinTemplate`'s art; its mixin
-  (`InnlightWorldPinMixin`, built from `InnlightPinMixin`) sits at alpha 0.55 and goes fully
-  opaque with the usual tooltip on hover. Frame level: `PIN_FRAME_LEVEL_AREA_POI`. Its
+  (`InnlightWorldPinMixin`, built from `InnlightPinMixin`) rests at `db.worldMapSpotAlpha`
+  (default 0.6, 0.2 .. 1; grows to 1.3x at full zoom) and goes fully opaque with the usual tooltip on hover. Frame level: `PIN_FRAME_LEVEL_AREA_POI`. Its
   pass-through calls (`SetPassThroughButtons`, `SetPropagateMouseClicks`) are no-ops, since
   they are protected when the map opens through the M key.
 - A left click calls `NS.Window.OpenCompactAt(dest)`: the window switches to compact mode,
   fires `SEARCH_REQUESTED` like a search-box pick (a "?" disc: its town, a capital by its
   zone; an aggregate disc: the zone's primary town; a destination: its place and key), then
   shows. The /who stays inside the click. Blizzard's map is never navigated or touched.
+- Strata: `WorldMapFrame` sits above our `MEDIUM` window. Whenever the window is shown while
+  the world map is shown, opened from a disc (even when already shown), or clicked while
+  still under the open map (`GLOBAL_MOUSE_DOWN` with the mouse focus inside the window), it
+  takes `WorldMapFrame:GetFrameStrata()` (guarded; `HIGH` when unreadable, never lower than
+  `MEDIUM`) and `Raise()`s; both being top-level in that strata, a click raises either. On
+  hide it returns to `MEDIUM`. Every strata change also calls `NS.MapView.AlignStrata(strata)`,
+  which re-applies the strata to the embedded map's canvas, ScrollContainer and Child (they
+  carry an explicit strata from creation; levels kept), so the map never drops behind the
+  window in full mode.
 - Redrawn on `DESTINATIONS_CHANGED` only while the world map is open; otherwise marked stale
   and redrawn when it opens. Setting `worldMapSpots` (default on, "Show inn spots on the
-  world map") removes them at once when turned off.
+  world map") removes them at once when turned off; "Spot opacity" (`worldMapSpotAlpha`)
+  re-applies the resting alpha to the discs on the open map at once
+  (`NS.WorldMapPins.SetAlpha`, else a redraw).
 
 ## 6. Settings pane
 
@@ -881,6 +892,17 @@ each with a tooltip; a label too long for one line wraps:
   a mage who requests passage is invited to your party automatically. When on, you get a
   popup first.").
 - "Show me on the map" (`db.showSelf`).
+- "Show inn spots on the world map" (`db.worldMapSpots`, default on; 5.6), followed by
+  "Spot opacity" (`W.SliderWithInput`): the label above a slider
+  (`MinimalSliderWithSteppersTemplate` through its `Init(value, min, max, steps,
+  formatters)` API and `OnValueChanged` callback, else `UISliderTemplate`, each created in
+  pcall; obey-step-on-drag) with a numeric `InputBoxTemplate` box (44 px) and "%" to its
+  right. `db.worldMapSpotAlpha`, 20% .. 100% in 5% steps, default 80%, applied to the discs
+  on the open world map. Dragging updates the box at once and applies at most once per
+  0.1 s, then the final value on mouse-up; a typed number is clamped to 20..100 and rounded
+  to 5 on Enter or when the box loses focus (Escape restores the value). When neither
+  slider template builds, `-` / `+` `UIPanelButtonTemplate` buttons around the box stand
+  in. The whole row greys out and stops taking input while the spots are off.
 - "Show the Liminal Network list" (`db.showOnlineList`, default on): the list's Liminal
   Network section (5.1); when off the list only shows the current search. Tooltip: "Lists
   every place where a Liminal Network player is resting right now, even when you have not

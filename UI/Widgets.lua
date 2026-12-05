@@ -1020,3 +1020,254 @@ function W.PlaceRevealTile(tex, layer, spec)
   tex:SetShown(W.SetSmoothTexture(tex, fileID))
   return true
 end
+
+-- Slider with a number box -----------------------------------------------------------------
+-- "Label" above a slider, then a numeric InputBoxTemplate box and a suffix ("%"). The slider
+-- is the game's MinimalSliderWithSteppersTemplate (driven through its Init API and value
+-- callback), else UISliderTemplate, each created in pcall; when neither builds, a -/+
+-- stepper around the box stands in. Dragging updates the box at once and applies at most
+-- once per APPLY_THROTTLE seconds, then the final value on mouse-up; a typed number is
+-- clamped and snapped to the step on Enter or when the box loses focus.
+
+local APPLY_THROTTLE = 0.1
+local SLIDER_W = 170
+local BOX_W = 44
+
+-- A MinimalSliderWithSteppersTemplate frame, initialised; nil when the template or its
+-- mixin is missing or Init fails.
+local function MinimalSlider(row, value, minV, maxV, step)
+  if type(MinimalSliderWithSteppersMixin) ~= "table" then return nil end
+  local ok, frame = pcall(CreateFrame, "Frame", nil, row, "MinimalSliderWithSteppersTemplate")
+  if not ok or not frame then return nil end
+  local slider = frame.Slider
+  local steps = math.max(1, math.floor((maxV - minV) / step + 0.5))
+  if not (slider and slider.GetValue and type(frame.Init) == "function")
+    or not pcall(frame.Init, frame, value, minV, maxV, steps, {}) then
+    frame:Hide()
+    return nil
+  end
+  frame:SetSize(SLIDER_W, 20)
+  return frame, slider
+end
+
+-- A UISliderTemplate slider; nil when the template is missing or has no thumb.
+local function ClassicSlider(row, value, minV, maxV, step)
+  local ok, slider = pcall(CreateFrame, "Slider", nil, row, "UISliderTemplate")
+  if not ok or not slider then return nil end
+  local thumb = slider.GetThumbTexture and slider:GetThumbTexture()
+  if not thumb then
+    slider:Hide()
+    return nil
+  end
+  pcall(slider.SetOrientation, slider, "HORIZONTAL")
+  slider:SetSize(SLIDER_W - 20, 17)
+  slider:SetMinMaxValues(minV, maxV)
+  slider:SetValueStep(step)
+  slider:SetValue(value)
+  return slider, slider
+end
+
+--- opts: { min, max, step, label, suffix ("%"), tooltip, get = function() -> value,
+--- onChange = function(value) } (called with every applied value). Returns a frame `row`
+--- (about 40 px tall, anchor it by its TOPLEFT): row:SetValue(v) shows a value without
+--- applying it, row:GetValue(), row:SetEnabled(on) greys the whole row out; row.kind is
+--- the slider template used, or "stepper".
+function W.SliderWithInput(parent, opts)
+  opts = opts or {}
+  local minV, maxV = tonumber(opts.min) or 0, tonumber(opts.max) or 100
+  local step = tonumber(opts.step) or 1
+  if step <= 0 then step = 1 end
+
+  local function Snap(v)
+    v = tonumber(v) or minV
+    v = minV + math.floor((v - minV) / step + 0.5) * step
+    return math.max(minV, math.min(maxV, v))
+  end
+
+  local current = Snap(opts.get and opts.get() or minV)
+  local applied = current
+  local enabled = true
+  local syncing = false
+
+  local row = CreateFrame("Frame", nil, parent)
+  row:SetSize(SLIDER_W + 12 + BOX_W + 24, 40)
+
+  local label = W.Text(row, "GameFontHighlight")
+  label:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
+  label:SetText(opts.label or "")
+  row.label = label
+
+  local holder, slider = MinimalSlider(row, current, minV, maxV, step)
+  row.kind = holder and "MinimalSliderWithSteppersTemplate" or nil
+  if not holder then
+    holder, slider = ClassicSlider(row, current, minV, maxV, step)
+    row.kind = holder and "UISliderTemplate" or "stepper"
+  end
+  if slider then pcall(slider.SetObeyStepOnDrag, slider, true) end
+
+  local box = W.InputBox(row, BOX_W, 20)
+  box:SetMaxLetters(#tostring(math.floor(maxV)))
+  pcall(box.SetNumeric, box, true)
+  pcall(box.SetJustifyH, box, "CENTER")
+  row.box = box
+
+  local minus, plus
+  if holder then
+    holder:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -18)
+    -- InputBoxTemplate draws its border 5 px left of the box.
+    box:SetPoint("LEFT", holder, "RIGHT", 12, 0)
+  else
+    minus = W.Button(row, "-", 24, 20)
+    minus:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -18)
+    box:SetPoint("LEFT", minus, "RIGHT", 8, 0)
+    plus = W.Button(row, "+", 24, 20)
+    plus:SetPoint("LEFT", box, "RIGHT", 4, 0)
+  end
+
+  local suffix = W.Text(row, "GameFontHighlight")
+  suffix:SetPoint("LEFT", plus or box, "RIGHT", 3, 0)
+  suffix:SetText(opts.suffix or "")
+
+  local function ShowBox()
+    if box:GetText() ~= tostring(current) then box:SetText(tostring(current)) end
+  end
+
+  local function ShowSlider()
+    if not holder then
+      minus:SetEnabled(enabled and current > minV)
+      plus:SetEnabled(enabled and current < maxV)
+      return
+    end
+    syncing = true
+    if holder ~= slider and type(holder.SetValue) == "function" then
+      pcall(holder.SetValue, holder, current)
+    else
+      pcall(slider.SetValue, slider, current)
+    end
+    syncing = false
+  end
+
+  -- Applying ------------------------------------------------------------------------------
+  local lastApply, pending = 0, false
+  local function ApplyNow()
+    pending = false
+    lastApply = GetTime()
+    if current == applied then return end
+    applied = current
+    if opts.onChange then opts.onChange(current) end
+  end
+  local function ApplySoon()
+    local wait = APPLY_THROTTLE - (GetTime() - lastApply)
+    if wait <= 0 or not (C_Timer and C_Timer.After) then
+      ApplyNow()
+    elseif not pending then
+      pending = true
+      C_Timer.After(wait, function() if pending then ApplyNow() end end)
+    end
+  end
+
+  -- The slider moved (drag, click or a stepper): the box follows, the value applies soon.
+  local function OnSliderValue(value)
+    if syncing or not enabled then return end
+    local v = Snap(value)
+    if v == current then return end
+    current = v
+    ShowBox()
+    ApplySoon()
+  end
+  local event = type(MinimalSliderWithSteppersMixin) == "table" and type(MinimalSliderWithSteppersMixin.Event) == "table"
+    and MinimalSliderWithSteppersMixin.Event.OnValueChanged
+  if holder and holder ~= slider and type(holder.RegisterCallback) == "function" and event then
+    holder:RegisterCallback(event, function(_, value) OnSliderValue(value) end, row)
+  elseif slider then
+    slider:HookScript("OnValueChanged", function(_, value) OnSliderValue(value) end)
+  end
+  local dragging = false
+  if slider then
+    slider:HookScript("OnMouseDown", function() dragging = enabled end)
+    slider:HookScript("OnMouseUp", function()
+      dragging = false
+      if enabled then ApplyNow() end
+    end)
+  end
+
+  -- Typed values -------------------------------------------------------------------------
+  local function Commit()
+    local n = tonumber(box:GetText())
+    if n and enabled then
+      current = Snap(n)
+      ShowSlider()
+    end
+    ShowBox()
+    ApplyNow()
+  end
+  box:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+  box:SetScript("OnEditFocusLost", function(self)
+    pcall(self.HighlightText, self, 0, 0)
+    Commit()
+  end)
+  box:SetScript("OnEscapePressed", function(self)
+    self:SetText(tostring(current))
+    self:ClearFocus()
+  end)
+
+  if minus then
+    local function Step(delta)
+      if not enabled then return end
+      current = Snap(current + delta)
+      ShowBox()
+      ShowSlider()
+      W.Sound("IG_MAINMENU_OPTION_CHECKBOX_ON")
+      ApplyNow()
+    end
+    minus:SetScript("OnClick", function() Step(-step) end)
+    plus:SetScript("OnClick", function() Step(step) end)
+  end
+
+  if opts.tooltip then
+    for _, f in ipairs({ slider or false, box, minus or false, plus or false }) do
+      if f then W.Tooltip(f, opts.label, opts.tooltip) end
+    end
+  end
+
+  -- API -----------------------------------------------------------------------------------
+  function row:SetValue(v)
+    if dragging or pending then return end -- a value still on its way out wins
+    current = Snap(v)
+    applied = current
+    pending = false
+    if not box:HasFocus() then ShowBox() end
+    ShowSlider()
+  end
+
+  function row:GetValue() return current end
+
+  function row:SetEnabled(on)
+    enabled = on and true or false
+    local c = enabled and 1 or 0.5
+    label:SetTextColor(c, c, c)
+    suffix:SetTextColor(c, c, c)
+    box:SetTextColor(c, c, c)
+    if not enabled and box:HasFocus() then
+      box:SetText(tostring(current))
+      box:ClearFocus()
+    end
+    pcall(box.SetEnabled, box, enabled)
+    if holder then
+      -- The stepper template's own SetEnabled also minds its arrows at the range's ends.
+      if holder ~= slider and type(holder.SetEnabled) == "function" then
+        pcall(holder.SetEnabled, holder, enabled)
+      else
+        for _, b in ipairs({ holder.Back or false, holder.Forward or false }) do
+          if b and b.SetEnabled then pcall(b.SetEnabled, b, enabled) end
+        end
+      end
+      pcall(slider.SetEnabled, slider, enabled)
+      holder:SetAlpha(enabled and 1 or 0.5)
+    end
+    ShowSlider()
+  end
+
+  ShowBox()
+  return row
+end

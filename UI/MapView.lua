@@ -955,6 +955,28 @@ local function Dims(f)
     tostring(f:IsShown()), tostring(f:GetScale()))
 end
 
+--- Re-applies `strata` to the canvas, its ScrollContainer and its Child, which carry their
+--- own explicit strata (set at creation, NS.MapView.Create) and so do not follow the window's.
+--- UI/Window.lua calls it whenever the window's strata changes. Levels are kept; one that has
+--- fallen under its parent's is lifted back to one above it, as at creation.
+function NS.MapView.AlignStrata(strata)
+  local canvas = NS.MapView.canvas
+  if type(strata) ~= "string" or not canvas then return end
+  local sc = canvas.ScrollContainer
+  local tree = { canvas, sc, sc and sc.Child }
+  local under = canvas:GetParent()
+  for i = 1, 3 do
+    local f = tree[i]
+    if not f then break end
+    local level = f:GetFrameLevel() or 0
+    pcall(f.SetFrameStrata, f, strata)
+    local floor = under and ((under:GetFrameLevel() or 0) + 1) or 0
+    if level < floor then level = floor end
+    if f:GetFrameLevel() ~= level then pcall(f.SetFrameLevel, f, level) end
+    under = f
+  end
+end
+
 --- Prints the canvas internals that decide whether anything is visible (/inn mapdebug).
 function NS.MapView.Debug()
   local c = NS.MapView.canvas

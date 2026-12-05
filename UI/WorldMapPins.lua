@@ -4,8 +4,8 @@ local ADDON, NS = ...
 --
 -- A data provider of our own draws, on whatever map the player is looking at, the same pins
 -- our map would draw there (NS.MapView.VisiblePinsFor): town discs on a zone map, aggregate
--- zone discs on a continent or the world, "?" discs where nobody is known yet. They sit half
--- transparent until hovered; a left click opens the compact window on that place and runs
+-- zone discs on a continent or the world, "?" discs where nobody is known yet. They rest at
+-- db.worldMapSpotAlpha (80% by default, set in Settings) and go fully opaque when hovered; a left click opens the compact window on that place and runs
 -- its search inside the same click (NS.Window.OpenCompactAt).
 --
 -- Blizzard's map is never driven from here: no SetMapID, no reparenting, nothing done to
@@ -16,7 +16,8 @@ NS.WorldMapPins = NS.WorldMapPins or {}
 local M = NS.WorldMapPins
 
 local TEMPLATE = "InnlightWorldPinTemplate"
-local REST_ALPHA, HOVER_ALPHA = 0.55, 1
+local HOVER_ALPHA = 1
+local MIN_ALPHA, DEFAULT_ALPHA = 0.2, 0.6
 -- A frame-level slot every WorldMapFrame has: the area POIs' (town and dungeon markers).
 local FRAME_LEVEL = "PIN_FRAME_LEVEL_AREA_POI"
 
@@ -44,8 +45,16 @@ end
 function InnlightWorldPinMixin:SetPassThroughButtons() end
 function InnlightWorldPinMixin:SetPropagateMouseClicks() end
 
+-- The resting opacity: db.worldMapSpotAlpha, kept within MIN_ALPHA .. 1.
+local function RestAlpha()
+  local a = tonumber(NS.db and NS.db.worldMapSpotAlpha)
+    or tonumber(NS.DEFAULTS and NS.DEFAULTS.worldMapSpotAlpha) or DEFAULT_ALPHA
+  return math.max(MIN_ALPHA, math.min(1, a))
+end
+M.RestAlpha = RestAlpha
+
 local function SetRestingLook(pin)
-  pin:SetAlpha(REST_ALPHA)
+  pin:SetAlpha(RestAlpha())
   if pin.Glow then pin.Glow:SetAlpha(0) end
 end
 
@@ -56,6 +65,10 @@ function InnlightWorldPinMixin:OnLoad()
   -- the map's default level.
   pcall(self.UseFrameLevelType, self, FRAME_LEVEL)
   pcall(self.StyleArt, self)
+  -- Grow with the zoom instead of staying one screen size: from 1.0x at the map's widest
+  -- view to 1.3x fully zoomed in (the mixin interpolates on the canvas zoom percent). Stitched
+  -- map add-ons such as OpenMap zoom far deeper than the stock map; the cap keeps discs sane.
+  pcall(self.SetScalingLimits, self, 1, 1.0, 1.3)
 
   self:SetScript("OnEnter", self.OnMouseEnter)
   self:SetScript("OnLeave", self.OnMouseLeave)
@@ -211,6 +224,28 @@ end
 function M.SetEnabled(on)
   if NS.db then NS.db.worldMapSpots = on and true or false end
   M.Refresh()
+end
+
+-- Re-applies the resting opacity to the discs on the open map (a hovered one stays opaque).
+-- False when the map cannot list its pins.
+local function ApplyAlphaToPins()
+  local map = provider and provider:GetMap()
+  if not map or type(map.EnumeratePinsByTemplate) ~= "function" then return false end
+  local ok, iter, state, init = pcall(map.EnumeratePinsByTemplate, map, TEMPLATE)
+  if not ok or type(iter) ~= "function" then return false end
+  return pcall(function()
+    for pin in iter, state, init do
+      if not (pin.IsMouseOver and pin:IsMouseOver()) then SetRestingLook(pin) end
+    end
+  end)
+end
+
+--- Settings: the discs' resting opacity (0.2 .. 1, rounded to 10%), applied at once.
+function M.SetAlpha(alpha)
+  alpha = math.max(MIN_ALPHA, math.min(1, math.floor((tonumber(alpha) or DEFAULT_ALPHA) * 20 + 0.5) / 20)) -- 5% steps, like the slider
+  if NS.db then NS.db.worldMapSpotAlpha = alpha end
+  if not provider or not Enabled() then return end
+  if not ApplyAlphaToPins() then M.Refresh() end
 end
 
 NS.Events:Register("DESTINATIONS_CHANGED", M, M.Refresh)

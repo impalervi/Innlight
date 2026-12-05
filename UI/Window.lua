@@ -9,7 +9,9 @@ local ADDON, NS = ...
 -- Compact mode (db.compact) re-lays the same window out at 360x480 without the map: the
 -- sidebar fills the width and the list gives way to the destination (with a map preview)
 -- once one is opened. The window lives in the MEDIUM strata, unclamped: other panels can
--- cover it, a click raises it, and it may hang partly off screen.
+-- cover it, a click raises it, and it may hang partly off screen. While Blizzard's world map
+-- is open (it sits higher) the window takes the map's strata when shown, opened from a map
+-- disc or clicked, and goes back to MEDIUM when hidden.
 NS.Window = NS.Window or {}
 
 local W = NS.Widgets
@@ -256,6 +258,93 @@ local function KeepReachable()
   frame:ClearAllPoints()
   frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left + dx, top + dy)
   SavePosition()
+end
+
+-- Strata ----------------------------------------------------------------------------------------
+-- MEDIUM normally. Blizzard's world map sits higher (HIGH), so while it is open the window
+-- takes the map's strata and is raised to the top of it: shown, opened from a disc
+-- (OpenCompactAt) or clicked while still under the map. Both are top-level frames there, so
+-- a click raises either. Hidden, the window goes back to MEDIUM. The embedded map's canvas
+-- tree carries its own explicit strata and is realigned on every change
+-- (NS.MapView.AlignStrata), so it never ends up behind the window.
+
+local BASE_STRATA = "MEDIUM"
+local MAP_STRATA_FALLBACK = "HIGH"
+local STRATA_RANK = {
+  BACKGROUND = 1, LOW = 2, MEDIUM = 3, HIGH = 4, DIALOG = 5, FULLSCREEN = 6,
+  FULLSCREEN_DIALOG = 7, TOOLTIP = 8,
+}
+
+-- The strata of Blizzard's world map while it is shown and above ours, else nil.
+local function WorldMapStrata()
+  local map = WorldMapFrame
+  if type(map) ~= "table" or type(map.IsShown) ~= "function" then return nil end
+  local okShown, shown = pcall(map.IsShown, map)
+  if not okShown or not shown then return nil end
+  local ok, strata = pcall(map.GetFrameStrata, map)
+  if not ok or not STRATA_RANK[strata] then strata = MAP_STRATA_FALLBACK end
+  if STRATA_RANK[strata] <= STRATA_RANK[BASE_STRATA] then return nil end
+  return strata
+end
+
+local function SetWindowStrata(f, strata)
+  if not f then return end
+  if f:GetFrameStrata() ~= strata then pcall(f.SetFrameStrata, f, strata) end
+  if NS.MapView and type(NS.MapView.AlignStrata) == "function" then
+    pcall(NS.MapView.AlignStrata, f:GetFrameStrata())
+  end
+end
+
+-- Over Blizzard's world map while it is open: its strata, raised to the top. True if so.
+local function MatchWorldMap()
+  local strata = frame and WorldMapStrata()
+  if not strata then return false end
+  SetWindowStrata(frame, strata)
+  pcall(frame.Raise, frame)
+  return true
+end
+
+-- The frame under the cursor (GetMouseFoci, else the older GetMouseFocus).
+local function MouseFocus()
+  local foci = _G.GetMouseFoci
+  if type(foci) == "function" then
+    local ok, list = pcall(foci)
+    return ok and type(list) == "table" and list[1] or nil
+  end
+  local focus = _G.GetMouseFocus
+  if type(focus) == "function" then
+    local ok, f = pcall(focus)
+    return ok and f or nil
+  end
+  return nil
+end
+
+-- True when the cursor is over the window itself (not over something covering it).
+local function MouseInWindow()
+  local f = MouseFocus()
+  for _ = 1, 40 do
+    if type(f) ~= "table" then return false end
+    if f == frame then return true end
+    if type(f.GetParent) ~= "function" then return false end
+    local ok, parent = pcall(f.GetParent, f)
+    if not ok then return false end
+    f = parent
+  end
+  return false
+end
+
+-- A click on the window while it is still under an open world map (it was shown before the
+-- map opened) lifts it over the map; in the same strata SetToplevel does the rest.
+local clickWatch = nil
+local function WatchClicks()
+  if clickWatch then return end
+  clickWatch = CreateFrame("Frame")
+  if not pcall(clickWatch.RegisterEvent, clickWatch, "GLOBAL_MOUSE_DOWN") then return end
+  clickWatch:SetScript("OnEvent", function()
+    if not frame or not frame:IsVisible() then return end
+    local strata = WorldMapStrata()
+    if strata and frame:GetFrameStrata() ~= strata and MouseInWindow() then MatchWorldMap() end
+  end)
 end
 
 -- Map strip: where the map is, like the World Map's navigation bar --------------------------
@@ -677,7 +766,7 @@ local function Build(f)
   f:SetSize(IsCompact() and COMPACT_W or FULL_W, IsCompact() and COMPACT_H or FULL_H)
   -- MEDIUM and top-level: other panels may cover it, a click on it raises it. Unclamped:
   -- it may be dragged partly off screen (KeepReachable keeps the title bar in reach).
-  f:SetFrameStrata("MEDIUM")
+  f:SetFrameStrata(BASE_STRATA)
   f:SetToplevel(true)
   f:SetMovable(true)
   f:SetClampedToScreen(false)
@@ -739,6 +828,7 @@ local function Build(f)
     if NS.ListView and NS.ListView.search then NS.ListView.search:ClearFocus() end
     if NS.ListView and NS.ListView.ClosePopups then NS.ListView.ClosePopups() end
     if f:IsShown() then return end
+    SetWindowStrata(f, BASE_STRATA) -- lifted over the world map while shown: back down
     W.Sound("IG_QUEST_LOG_CLOSE")
     if NS.Network and NS.Network.Release then NS.Network.Release(NS.Window) end
   end)
@@ -819,6 +909,7 @@ function NS.Window.Create()
   end
   frame = built
   RegisterEvents()
+  WatchClicks()
   RefreshStatusBar()
   return frame
 end
@@ -827,6 +918,7 @@ function NS.Window.Show()
   if not NS.Window.Create() then return end
   frame:SetAlpha(0)
   frame:Show()
+  MatchWorldMap() -- over Blizzard's world map when it is open
   KeepReachable()
   W.Sound("IG_QUEST_LOG_OPEN")
   NS.Style.Fade(frame, 1, 0.12)
@@ -862,6 +954,8 @@ function NS.Window.OpenCompactAt(dest)
   local zoneID, townName, destKey = SearchOf(dest)
   if zoneID then NS.Events:Fire("SEARCH_REQUESTED", zoneID, townName, destKey) end
   if not frame:IsShown() then NS.Window.Show() end
+  -- Opened from the world map: over it, even when the window was already shown under it.
+  MatchWorldMap()
 end
 
 function NS.Window.Hide()

@@ -118,6 +118,9 @@ read_globals = {
 
     -- Libraries
     "LibStub",
+
+    -- Blizzard mixins used when present (guarded)
+    "MinimalSliderWithSteppersMixin",
 }
 
 -- Globals the addon defines (read-write)

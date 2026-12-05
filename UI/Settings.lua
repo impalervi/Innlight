@@ -198,6 +198,7 @@ function NS.Settings.Create(parent)
     if NS.MapView and NS.MapView.Refresh then NS.MapView:Refresh() end
   end)
 
+  local RefreshOpacity -- the opacity stepper below, which follows this checkbox
   CheckRow("Show inn spots on the world map", function() return DB().worldMapSpots ~= false end,
     function(on)
       if NS.WorldMapPins and NS.WorldMapPins.SetEnabled then
@@ -205,8 +206,40 @@ function NS.Settings.Create(parent)
       else
         DB().worldMapSpots = on
       end
-    end, "Our discs on the game's own world map, faint until you point at them. Click one to "
-      .. "open the compact window on that place and search it.", true)
+      RefreshOpacity()
+    end, "Our discs on the game's own world map, slightly see-through until you point at them. "
+      .. "Click one to open the compact window on that place and search it.", true)
+
+  -- "Spot opacity" over a slider and a "80 %" number box (W.SliderWithInput): the discs'
+  -- resting opacity, 20% to 100% in 5% steps, applied to the open world map as it moves.
+  do
+    local OPACITY_MIN, OPACITY_MAX, OPACITY_STEP = 20, 100, 5
+    local function Percent()
+      local a = tonumber(DB().worldMapSpotAlpha) or tonumber(NS.DEFAULTS.worldMapSpotAlpha) or 0.6
+      local pct = math.floor(a * 100 / OPACITY_STEP + 0.5) * OPACITY_STEP
+      return math.max(OPACITY_MIN, math.min(OPACITY_MAX, pct))
+    end
+
+    local opacity = W.SliderWithInput(content, {
+      min = OPACITY_MIN, max = OPACITY_MAX, step = OPACITY_STEP,
+      label = "Spot opacity", suffix = "%", get = Percent,
+      tooltip = "How visible the discs on the world map are until you point at them.",
+      onChange = function(pct)
+        if NS.WorldMapPins and NS.WorldMapPins.SetAlpha then NS.WorldMapPins.SetAlpha(pct / 100) end
+        -- Stored as set: WorldMapPins.SetAlpha may round to its own step.
+        DB().worldMapSpotAlpha = pct / 100
+      end,
+    })
+    opacity:SetPoint("TOPLEFT", content, "TOPLEFT", 30, y - 2)
+
+    RefreshOpacity = function()
+      opacity:SetValue(Percent())
+      opacity:SetEnabled(DB().worldMapSpots ~= false)
+    end
+
+    RefreshOpacity()
+    y = y - 46
+  end
 
   CheckRow("Show the Liminal Network list", function() return DB().showOnlineList ~= false end,
     function(on)
@@ -402,6 +435,7 @@ function NS.Settings.Create(parent)
   -- Sync -----------------------------------------------------------------------------------
   local function Sync()
     for _, cb in ipairs(checks) do cb:SetValue(cb.get()) end
+    RefreshOpacity()
     RefreshWhisper()
     RefreshTip()
   end

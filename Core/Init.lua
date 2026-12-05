@@ -23,6 +23,7 @@ NS.DEFAULTS = {
   showOnlineList = true,     -- list the Liminal Network section (network players in unsearched places)
   window = { x = nil, y = nil }, -- saved window position
   worldMapSpots = true,      -- our inn discs on Blizzard's world map (UI/WorldMapPins.lua)
+  worldMapSpotAlpha = 0.6,   -- their resting opacity (0.2 .. 1, 5% steps in Settings); 1 on hover
   debug = false,             -- bootstrap chatter and the auto diagnostic dump
   compact = false,           -- compact window: no map, search + list + detail with a map preview
   leavePartyAfterTrip = false, -- leave the group on arrival when it was joined only for the trip
