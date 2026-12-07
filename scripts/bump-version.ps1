@@ -3,7 +3,7 @@
     Set the Innlight version in one go.
 
 .DESCRIPTION
-    Rewrites "## Version:" in Innlight.toc and NS.ADDON_VERSION in Core\Init.lua,
+    Rewrites "## Version:" in Innlight.toc, NS.ADDON_VERSION in Core\Init.lua and the README badge,
     creates Changelogs\v<version>.txt from a template when it does not exist yet,
     and prints the resulting diff. Line endings and encoding are preserved.
     publish.ps1 refuses to package while the changelog still contains TODO.
@@ -50,8 +50,15 @@ $oldLua = Update-FileLine -Path $InitPath `
     -Pattern '^(?<k>\s*NS\.ADDON_VERSION\s*=\s*")(?<v>[^"]*)(?<q>")' `
     -Replacement { param($m) $m.Groups['k'].Value + $Version + $m.Groups['q'].Value }
 
+# The README's version badge (shields.io text badge) carries the version as plain text.
+$ReadmePath = Join-Path $RepoRoot 'README.md'
+$oldBadge = Update-FileLine -Path $ReadmePath `
+    -Pattern '(?<k>img\.shields\.io/badge/version-)(?<v>[^-]+)(?<q>-)' `
+    -Replacement { param($m) $m.Groups['k'].Value + $Version + $m.Groups['q'].Value }
+
 Write-Host "Innlight.toc       ## Version:      $oldToc -> $Version"
 Write-Host "Core\Init.lua      NS.ADDON_VERSION $oldLua -> $Version"
+Write-Host "README.md          version badge   $oldBadge -> $Version"
 
 $changelogDir = Join-Path $RepoRoot 'Changelogs'
 $changelog    = Join-Path $changelogDir "v$Version.txt"
@@ -83,7 +90,7 @@ $git = Get-Command git -ErrorAction SilentlyContinue
 if ($git) {
     Push-Location $RepoRoot
     try {
-        & git --no-pager diff --no-color -- Innlight.toc Core/Init.lua
+        & git --no-pager diff --no-color -- Innlight.toc Core/Init.lua README.md
     }
     finally {
         Pop-Location
