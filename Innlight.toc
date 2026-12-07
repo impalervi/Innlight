@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: Innlight
-## Notes: Every lit inn is a mage waiting. A map of hosts for the Scroll of Liminal Passage. /inn
+## Notes: A map of every inn where a mage can be reached with the Scroll of Liminal Passage, live from the Liminal Network; type /inn to open it.
 ## Author: ImpalerV (Marvi Sparkweaver)
 ## Version: 0.1.0
 ## SavedVariables: InnlightDB
@@ -8,6 +8,10 @@
 # whose data is missing can crash the Forever client.
 ## IconTexture: Interface\AddOns\Innlight\Media\icon
 ## X-License: MIT (code); Data/Reveal.lua from OpenMap (MIT)
+## X-Category: Map & Minimap
+# Release metadata: uncomment and fill in once the project pages exist.
+# ## X-Website: https://github.com/<owner>/Innlight
+# ## X-Curse-Project-ID: <numeric id from the CurseForge project page>
 
 Libs\LibStub\LibStub.lua
 Libs\CallbackHandler-1.0\CallbackHandler-1.0.lua

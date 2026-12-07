@@ -8,6 +8,16 @@ Innlight is built on **LibSharedScrollsNetwork-3.0**, so it shares hosts with ev
 
 v0.1 prototype
 
+## Installing
+
+Innlight runs on **WoW Forever** only.
+
+- **CurseForge:** once it is listed, install it with the CurseForge app or download the zip
+  from the project page and install it manually as below.
+- **Manual:** download `Innlight-<version>.zip`, extract it and copy the `Innlight` folder into
+  `World of Warcraft\_forever_\Interface\AddOns\`, so the path ends in
+  `Interface\AddOns\Innlight\Innlight.toc`. Restart the game or `/reload`.
+
 ## Slash Commands
 
 - `/inn` (or `/innlight`) — Open or close the window
@@ -37,6 +47,17 @@ Or on macOS/Linux:
 ```bash
 ./scripts/deploy.sh
 ```
+
+## Building a release
+
+1. `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bump-version.ps1 <version>`:
+   sets `## Version` in `Innlight.toc` and `NS.ADDON_VERSION` in `Core/Init.lua`, and creates
+   `Changelogs/v<version>.txt` from a template.
+2. Write the player-facing notes in `Changelogs/v<version>.txt`.
+3. `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/publish.ps1` (or
+   `scripts\publish.cmd`): checks the two versions match and the changelog is filled in,
+   runs luacheck, and builds `dist/Innlight-<version>.zip` with a top-level `Innlight/`
+   folder. Add `-Deploy` to also run `scripts/deploy.ps1`.
 
 ## Credits
 

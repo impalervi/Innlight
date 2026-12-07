@@ -1,0 +1,93 @@
+---
+name: publish-addon
+description: Release checklist for Innlight (WoW Forever) - changelog, version bump, lint, zip, deploy, in-game smoke test
+user_invocable: true
+---
+
+# Publish Innlight
+
+Cut a release zip of Innlight and put it in front of the user for an in-game check.
+Scripts live in `scripts/`; run them from the repo root (`D:\Programming\WoWAddons\Innlight`).
+
+## Standing rules (read first)
+
+- **No merge, tag or push until the user confirms in-game.** "Zip built" and "deployed" are
+  not confirmation. Stop after step 6 and wait for an explicit "works" from the user.
+- **No AI attribution** in commits, tags or PR text (no `Co-Authored-By`, no "Generated with").
+- Never edit `Libs/LibSharedScrollsNetwork-3.0`.
+
+## 1. Changelog
+
+`Changelogs/v<version>.txt`, plain text:
+
+```
+v<version>
+
+New Features
+- Short title — what the player can now do, one line.
+
+Improvements
+- ...
+
+Fixes
+- ...
+```
+
+- Keep only sections that have bullets. One bullet per change.
+- Write for players: what they see and do. No internals, no review fixes, no refactors,
+  no file names, no tooling.
+- Show the draft to the user and wait for approval before packaging.
+
+## 2. Version
+
+- New version: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bump-version.ps1 <version>`.
+  It updates `## Version` in `Innlight.toc` and `NS.ADDON_VERSION` in `Core/Init.lua`,
+  creates the changelog from a template if missing, and prints the diff.
+- Check `## Interface:` in `Innlight.toc` is the current Forever build (16001 at the time of
+  writing). If Forever has patched, ask the user for the new number; cross-check the
+  `## Interface:` of other Forever-only addons under
+  `D:\Games\World of Warcraft\_forever_\Interface\AddOns\`. An outdated Interface marks the
+  addon "Out of date" for players: release blocker.
+- A changed TOC load list must still match the shipped folders in `scripts/publish.ps1`
+  (`$ShippedPaths`) and `scripts/deploy.ps1`; publish fails if the TOC loads an unpackaged file.
+
+## 3. Lint
+
+`..\HearthAndSeek\Tools\bin\luacheck.exe . --config .luacheckrc` must report 0 errors
+(publish runs it too and stops on errors). Fix warnings before a release.
+
+## 4. Zip
+
+`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/publish.ps1`
+
+Checks version sync and the changelog (no `TODO` left), runs luacheck, and writes
+`dist/Innlight-<version>.zip` with a top-level `Innlight/` folder holding `Innlight.toc`,
+`Core/`, `Data/`, `UI/`, `Libs/`, `Media/`, `LICENSE`, `LICENSES/`, `README.md`.
+List the zip and confirm `Art/`, `Docs/`, `scripts/`, `CLAUDE.md` are absent. Report path and size.
+
+## 5. Deploy
+
+Routine: `scripts/publish.ps1 -Deploy` (full-sweep `scripts/deploy.ps1` into `_forever_`).
+To test the exact package instead, ask the user first, then replace
+`D:\Games\World of Warcraft\_forever_\Interface\AddOns\Innlight` with the zip's `Innlight/`
+folder (SavedVariables live under `WTF\` and are not touched).
+
+## 6. In-game smoke test
+
+Ask the user to `/reload` (or restart if the TOC changed) and run `Docs/03-Testing.md`:
+
+1. Diagnostics
+2. Window shell
+3. Search
+4. Player rows
+5. Compact mode
+6. Sharing and settings
+7. Crash log: finding a bad file id (only if the client crashed)
+8. Other commands
+
+Plus: the About block in Settings reads `Innlight v<version>`, and nothing raises a Lua error.
+
+## 7. After the user confirms
+
+Only now: commit (no attribution footer), merge, tag `v<version>`, push, and upload the zip
+with the changelog text to CurseForge — each step on the user's go-ahead.
