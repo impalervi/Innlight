@@ -7,6 +7,10 @@ print in debug mode. Paste any chat output or error back into the dev session.
 
 ## 1. Diagnostics
 
+After `/reload`, chat shows one line: "Innlight v<version> by ImpalerV (Marvi Sparkweaver)
+loaded. Type /inn to open the map, /inn help for all commands." The name is in the logo's
+blue, the character name in mage teal, the commands in white. It appears once.
+
 1. `/inn api`
    - Every line should read "yes". Critical: `MapCanvasFrameTemplate`, `MapCanvasPinMixin`,
      `C_Map.GetMapRectOnMap`, `C_Map.GetMapChildrenInfo`, `C_FriendList.SendWho`,

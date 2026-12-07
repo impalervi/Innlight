@@ -702,6 +702,10 @@ list status dots, class icons, minimap-button pins), never home-made circles.
 - Settings: "Leave the party after I arrive" (`db.leavePartyAfterTrip`). The whisper
   template box and its Preview show the template in use (`NS.WhisperTemplate()`): a saved
   template still equal to an earlier default follows the current default.
+- Login line (Core/Init.lua, PLAYER_LOGIN): one chat line "Innlight v<version> by <author>
+  (<character>) loaded. Type /inn to open the map, /inn help for all commands." The addon
+  name is in the logo lettering's blue (`|cff0c9cd8`, also the prefix of every NS.Print line),
+  the character name in mage teal, the commands in white.
 - Settings About block (pinned to the bottom of the Settings pane in both window sizes,
   outside its scroll area, section 6): a faint 1 px rule (`WHITE8x8`, 12 % white), "Innlight
   v<NS.ADDON_VERSION>" (`GameFontNormal`), then "by <NS.ADDON_AUTHOR>
