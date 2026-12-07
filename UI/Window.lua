@@ -867,6 +867,16 @@ end
 
 -- The window's own event handlers, registered once the build has succeeded.
 local function RegisterEvents()
+  -- A search from anywhere (a disc on our map or on Blizzard's world map, /inn scan)
+  -- shows its results: an open Settings pane would cover them, so it closes. UI/ListView.lua
+  -- registered its handler of this event earlier (during the build), so its /who goes out
+  -- first, inside the click, and Settings closes right after; silent (no checkbox sound),
+  -- only frames shown or hidden.
+  NS.Events:Register("SEARCH_REQUESTED", NS.Window, function()
+    if not settingsOpen then return end
+    settingsOpen = false
+    LayoutSidebar()
+  end)
   NS.Events:Register("NETWORK_STATUS", NS.Window, RefreshStatusBar)
   NS.Events:Register("DESTINATIONS_CHANGED", NS.Window, RefreshStatusBar)
 
