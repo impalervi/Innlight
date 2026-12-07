@@ -853,7 +853,12 @@ gives way); the hint heads the list inset.
   "?" discs). Dungeon and orphan maps get none.
 - `InnlightWorldPinTemplate` inherits `InnlightPinTemplate`'s art; its mixin
   (`InnlightWorldPinMixin`, built from `InnlightPinMixin`) rests at `db.worldMapSpotAlpha`
-  (default 0.6, 0.2 .. 1; grows to 1.3x at full zoom) and goes fully opaque with the usual tooltip on hover. Frame level: `PIN_FRAME_LEVEL_AREA_POI`. Its
+  (default 0.6, 0.2 .. 1) and goes fully opaque with the usual tooltip on hover. Its size
+  depends on the map's `mapType` (read once per draw, passed to `OnAcquired`): zone maps
+  1.0x → 1.3x over the zoom with the 28 px emblem; continents 0.7x → 1.0x, emblem 23 px;
+  the world map 0.6x → 0.85x, emblem 22 px (`SIZE_*` constants, tuned in game). Pooled pins
+  get the size on every acquire and the emblem back to 28 px on release. Frame level:
+  `PIN_FRAME_LEVEL_AREA_POI`. Its
   pass-through calls (`SetPassThroughButtons`, `SetPropagateMouseClicks`) are no-ops, since
   they are protected when the map opens through the M key.
 - A left click calls `NS.Window.OpenCompactAt(dest)`: the window switches to compact mode,

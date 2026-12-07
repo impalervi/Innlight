@@ -5,12 +5,14 @@ local ADDON, NS = ...
 -- A data provider of our own draws, on whatever map the player is looking at, the same pins
 -- our map would draw there (NS.MapView.VisiblePinsFor): town discs on a zone map, aggregate
 -- zone discs on a continent or the world, "?" discs where nobody is known yet. They rest at
--- db.worldMapSpotAlpha (80% by default, set in Settings) and go fully opaque when hovered; a left click opens the compact window on that place and runs
--- its search inside the same click (NS.Window.OpenCompactAt).
+-- db.worldMapSpotAlpha (60% by default, set in Settings) and go fully opaque when hovered; a
+-- left click opens the compact window on that place and runs its search inside the same
+-- click (NS.Window.OpenCompactAt). Continent and world maps draw the discs smaller (SIZE_*
+-- below): there the zone discs sit close together and would cover the map art.
 --
 -- Blizzard's map is never driven from here: no SetMapID, no reparenting, nothing done to
--- Blizzard's pins. Every call into the map is guarded, so a failure stays ours. Off with
--- db.worldMapSpots = false (Settings).
+-- Blizzard's pins. Every call into the map is guarded, so a failure stays ours. On by
+-- default; off with db.worldMapSpots = false (Settings, or the button on the world map).
 
 NS.WorldMapPins = NS.WorldMapPins or {}
 local M = NS.WorldMapPins
@@ -20,6 +22,17 @@ local HOVER_ALPHA = 1
 local MIN_ALPHA, DEFAULT_ALPHA = 0.2, 0.6
 -- A frame-level slot every WorldMapFrame has: the area POIs' (town and dungeon markers).
 local FRAME_LEVEL = "PIN_FRAME_LEVEL_AREA_POI"
+
+-- Disc size per kind of map, tuned by eye in game. `from` is the pin's scale at the map's
+-- widest view, `to` fully zoomed in (the canvas interpolates on its zoom percent; stitched
+-- map add-ons such as OpenMap zoom far deeper than the stock map, so `to` caps it).
+-- `emblem` is the lantern emblem's size in px: it is drawn larger than the ring (see
+-- UI/Templates.xml), so a lit disc looks bigger than a "?" one, and on the crowded
+-- continent and world maps it is shrunk on top of the pin's own scale.
+local EMBLEM_DEFAULT = 28 -- the Emblem texture's size in UI/Templates.xml
+local SIZE_ZONE      = { from = 1.0, to = 1.3,  emblem = EMBLEM_DEFAULT }
+local SIZE_CONTINENT = { from = 0.7, to = 1.0,  emblem = 23 }
+local SIZE_WORLD     = { from = 0.6, to = 0.85, emblem = 22 }
 
 local provider = nil   -- built on registration
 local registered = false
@@ -65,10 +78,9 @@ function InnlightWorldPinMixin:OnLoad()
   -- the map's default level.
   pcall(self.UseFrameLevelType, self, FRAME_LEVEL)
   pcall(self.StyleArt, self)
-  -- Grow with the zoom instead of staying one screen size: from 1.0x at the map's widest
-  -- view to 1.3x fully zoomed in (the mixin interpolates on the canvas zoom percent). Stitched
-  -- map add-ons such as OpenMap zoom far deeper than the stock map; the cap keeps discs sane.
-  pcall(self.SetScalingLimits, self, 1, 1.0, 1.3)
+  -- Grow with the zoom instead of staying one screen size. OnAcquired sets the limits for
+  -- the map the pin lands on; this is the zone-map default until then.
+  pcall(self.SetScalingLimits, self, 1, SIZE_ZONE.from, SIZE_ZONE.to)
 
   self:SetScript("OnEnter", self.OnMouseEnter)
   self:SetScript("OnLeave", self.OnMouseLeave)
@@ -77,16 +89,31 @@ function InnlightWorldPinMixin:OnLoad()
   end)
 end
 
-function InnlightWorldPinMixin:OnAcquired(dest, px, py)
+-- Puts the emblem back to its template size.
+local function ResetEmblem(pin)
+  if pin.Emblem then pin.Emblem:SetSize(EMBLEM_DEFAULT, EMBLEM_DEFAULT) end
+end
+
+-- `size` is one of the SIZE_* profiles (DrawPins picks it for the map). Set on every
+-- acquire, zone maps included: pins are pooled, and the same frame may come back on a map
+-- of another kind.
+function InnlightWorldPinMixin:OnAcquired(dest, px, py, size)
   pcall(self.OnLoad, self) -- no-op once it has run
+  size = type(size) == "table" and size or SIZE_ZONE
   self.dest = dest
+  pcall(self.SetScalingLimits, self, 1, size.from, size.to)
   if type(self.SetPosition) == "function" then pcall(self.SetPosition, self, px, py) end
   pcall(self.SetArt, self, dest)
+  if self.Emblem then self.Emblem:SetSize(size.emblem, size.emblem) end
+  -- The map applies the scale on its next canvas pass; doing it now avoids one frame at the
+  -- previous map's size. Guarded: it reads the canvas, which may not be laid out yet.
+  if type(self.ApplyCurrentScale) == "function" then pcall(self.ApplyCurrentScale, self) end
   SetRestingLook(self)
 end
 
 function InnlightWorldPinMixin:OnReleased()
   self.dest = nil
+  ResetEmblem(self)
   SetRestingLook(self)
 end
 
@@ -135,6 +162,20 @@ local function Skipped(mapID)
   return info.mapType == types.Dungeon or info.mapType == types.Orphan
 end
 
+-- The disc size for `mapID` by its kind (C_Map.GetMapInfo().mapType): smaller on continents
+-- and on the world (or cosmic) map, the zone size for everything else and whenever the kind
+-- cannot be read.
+local function SizeFor(mapID)
+  local types = Enum and Enum.UIMapType
+  if not types or not C_Map or type(C_Map.GetMapInfo) ~= "function" then return SIZE_ZONE end
+  local ok, info = pcall(C_Map.GetMapInfo, mapID)
+  local mapType = ok and type(info) == "table" and info.mapType or nil
+  if mapType == nil then return SIZE_ZONE end
+  if mapType == types.Continent then return SIZE_CONTINENT end
+  if mapType == types.World or mapType == types.Cosmic then return SIZE_WORLD end
+  return SIZE_ZONE
+end
+
 local function RemovePins(p)
   local map = p:GetMap()
   if map and type(map.RemoveAllPinsByTemplate) == "function" then
@@ -151,8 +192,9 @@ local function DrawPins(p)
   local okID, mapID = pcall(map.GetMapID, map)
   if not okID or not mapID or Skipped(mapID) then return end
   if not NS.MapView or type(NS.MapView.VisiblePinsFor) ~= "function" then return end
+  local size = SizeFor(mapID) -- once per draw: every pin of a map shares it
   for _, entry in ipairs(NS.MapView.VisiblePinsFor(mapID)) do
-    local ok, err = pcall(map.AcquirePin, map, TEMPLATE, entry.dest, entry.x, entry.y)
+    local ok, err = pcall(map.AcquirePin, map, TEMPLATE, entry.dest, entry.x, entry.y, size)
     if not ok and not M.warnedAcquire then
       M.warnedAcquire = true
       NS.Print("world map spot failed: " .. tostring(err))
