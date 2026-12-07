@@ -9,7 +9,7 @@
        the bump-version template).
     3. Runs luacheck (..\HearthAndSeek\Tools\bin\luacheck.exe); stops on errors.
     4. Stages the files scripts\manifest.ps1 lists (the TOC, what it loads, the
-       textures they name, the licence files) under a top-level Innlight\ folder,
+       textures they name, the README and licence files) under a top-level Innlight\ folder,
        reports what was left out, and zips them with forward-slash entry names.
     5. With -Deploy, runs scripts\deploy.ps1 afterwards.
 

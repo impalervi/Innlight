@@ -9,9 +9,9 @@
       - Innlight.toc
       - every file the TOC loads; XML files are followed (<Script file> / <Include file>)
       - the TOC's IconTexture and every Media\ texture the shipped Lua refers to
-      - the licence files: LICENSE at the repo root, everything under LICENSES\, and the
-        upstream LICENSE/COPYING notice inside each bundled library folder
-    Anything else (README, Art, Docs, scripts, library docs, spare textures) stays out.
+      - README.md and the licence files: LICENSE at the repo root, everything under
+        LICENSES\, and the upstream LICENSE/COPYING notice inside each bundled library folder
+    Anything else (Art, Docs, scripts, library docs, spare textures) stays out.
     A texture only ships when the TOC or the Lua names it.
 #>
 
@@ -89,8 +89,11 @@ function Get-ShippedFiles {
         }
     }
 
-    # 3. Licence files: ours at the root, third-party notices under LICENSES\, and the
-    #    upstream notice of every bundled library that carries one.
+    # 3. The README and the licence files: ours at the root, third-party notices under
+    #    LICENSES\, and the upstream notice of every bundled library that carries one.
+    if (Test-Path -LiteralPath (Join-Path $RepoRoot 'README.md') -PathType Leaf) {
+        Add-Shipped 'README.md' 'the package'
+    }
     $licenceName = '^(LICENSE|LICENCE|COPYING)(\..*)?$'
     Get-ChildItem -LiteralPath $RepoRoot -File |
         Where-Object { $_.Name -match $licenceName } |

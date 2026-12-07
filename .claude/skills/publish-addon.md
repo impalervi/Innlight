@@ -49,9 +49,9 @@ Fixes
   `D:\Games\World of Warcraft\_forever_\Interface\AddOns\`. An outdated Interface marks the
   addon "Out of date" for players: release blocker.
 - The zip and the dev mirror are derived from the TOC by `scripts/manifest.ps1`: the TOC,
-  every file it (and its XML files) loads, the textures the TOC/Lua name under `Media\`, and
-  the licence files (`LICENSE`, `LICENSES/`, each bundled library's own LICENSE). Nothing else
-  ships. A new texture ships only once the TOC or a Lua file references it; publish prints
+  every file it (and its XML files) loads, the textures the TOC/Lua name under `Media\`, the
+  `README.md` and the licence files (`LICENSE`, `LICENSES/`, each bundled library's own
+  LICENSE). Nothing else ships. A new texture ships only once the TOC or a Lua file references it; publish prints
   what it left out.
 
 ## 3. Lint
@@ -65,9 +65,9 @@ Fixes
 
 Checks version sync and the changelog (no `TODO` left), runs luacheck, and writes
 `dist/Innlight-<version>.zip` with a top-level `Innlight/` folder holding the game files
-(`Innlight.toc`, `Core/`, `Data/`, `UI/`, `Libs/`, the referenced `Media/*.tga`) plus the
-licence files (`LICENSE`, `LICENSES/`, LibSharedScrollsNetwork's LICENSE). README, `Art/`,
-`Docs/`, `scripts/`, `Media/screenshots/`, library docs and spare textures never ship.
+(`Innlight.toc`, `Core/`, `Data/`, `UI/`, `Libs/`, the referenced `Media/*.tga`) plus
+`README.md` and the licence files (`LICENSE`, `LICENSES/`, LibSharedScrollsNetwork's LICENSE).
+`Art/`, `Docs/`, `scripts/`, `Media/screenshots/`, library docs and spare textures never ship.
 List the zip, check the "Left out" lines publish printed, report path and size.
 
 ## 5. Deploy
