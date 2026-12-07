@@ -10,7 +10,7 @@
 ## X-License: MIT (code); Data/Reveal.lua from OpenMap (MIT)
 ## X-Category: Map & Minimap
 # Release metadata: uncomment and fill in once the project pages exist.
-# ## X-Website: https://github.com/<owner>/Innlight
+## X-Website: https://github.com/impalervi/Innlight
 # ## X-Curse-Project-ID: <numeric id from the CurseForge project page>
 
 Libs\LibStub\LibStub.lua
