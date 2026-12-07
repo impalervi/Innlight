@@ -10,7 +10,7 @@ New Features
 - Host notifications — when you host, a small toast tells you a visitor is on the way, has arrived, or cancelled (held back while you are in combat).
 - Leave the party after you arrive — optional, in Settings -> Travel.
 - Compact mode — the maximize/minimize button (or /inn compact) switches to a small window with a preview map of the selected place.
-- Inn spots on the world map — the inn discs show on Blizzard's world map as well (on by default), smaller on continent and world maps, with adjustable opacity. Turn them off with the button in the map's corner or in Settings -> Map.
+- Inn spots on the world map — the inn spots show on Blizzard's world map as well (on by default), smaller on continent and world maps, with adjustable opacity. Turn them off with the button in the map's corner or in Settings -> Map.
 - Hide the other faction's inns — optional (off by default; Settings -> Map): the other faction's towns and capitals (and zones with no other inn) leave the Zones list, the search suggestions and the '?' discs. Either way, clicking a zone's disc on the world map searches a town of your own faction when the zone has one.
 - Minimap button — left-click opens Innlight, right-click toggles compact mode; hide it with /inn minimap.
 - 54 hand-checked innkeeper locations across 41 zones, including Forever's new zones, with capitals marked.

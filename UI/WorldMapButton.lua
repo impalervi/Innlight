@@ -80,7 +80,7 @@ local function ShowTooltip(self)
   if not GameTooltip then return end
   GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
   GameTooltip:SetText("Innlight", 1, 1, 1)
-  GameTooltip:AddLine("Inn discs on the world map: " .. (Enabled() and "On" or "Off"), 1, 0.82, 0)
+  GameTooltip:AddLine("Inn spots on the world map: " .. (Enabled() and "On" or "Off"), 1, 0.82, 0)
   local dim = NS.Theme and NS.Theme.dim or { 0.6, 0.6, 0.6 }
   GameTooltip:AddLine("Click to toggle", dim[1], dim[2], dim[3])
   GameTooltip:Show()

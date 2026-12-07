@@ -223,7 +223,7 @@ function NS.Settings.Create(parent)
         end
         RefreshOpacity()
       end,
-      tip = "Our discs on the game's own world map (on by default), slightly see-through until "
+      tip = "Our inn spots on the game's own world map (on by default), slightly see-through until "
         .. "you point at them. Click one to open the compact window on that place and search it. "
         .. "The button in the map's corner turns them on and off too." },
     -- "Spot opacity" over a slider and a "80 %" number box (W.SliderWithInput), applied to
@@ -231,7 +231,7 @@ function NS.Settings.Create(parent)
     { kind = "slider", indent = INDENT, opts = {
       min = OPACITY_MIN, max = OPACITY_MAX, step = OPACITY_STEP,
       label = "Spot opacity", suffix = "%", get = Percent,
-      tooltip = "How visible the discs on the world map are until you point at them.",
+      tooltip = "How visible the inn spots on the world map are until you point at them.",
       onChange = function(pct)
         if NS.WorldMapPins and NS.WorldMapPins.SetAlpha then NS.WorldMapPins.SetAlpha(pct / 100) end
         -- Stored as set: WorldMapPins.SetAlpha may round to its own step.
@@ -257,7 +257,7 @@ function NS.Settings.Create(parent)
         end
       end,
       tip = "The other faction's towns and capitals, and zones with no other inn, disappear from "
-        .. "the Zones list, the search suggestions and the \"?\" discs on both maps. Places where "
+        .. "the Zones list, the search suggestions and the \"?\" markers on both maps. Places where "
         .. "players were found always stay." },
     { kind = "check", label = "Show the Liminal Network list",
       get = function() return DB().showOnlineList ~= false end,

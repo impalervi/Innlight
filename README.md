@@ -31,7 +31,7 @@ inn or in a city. Innlight puts that on the map:
   Teleport targets your host and uses the scroll; the summon is accepted only for that host.
   Party members are highlighted, and a trip banner follows you until you arrive.
 - **Whisper template** with `{name}`, `{town}`, `{zone}` and `{tip}` placeholders and a live preview.
-- **Compact mode**, a **minimap button**, inn discs on Blizzard's world map (on by default, with
+- **Compact mode**, a **minimap button**, inn spots on Blizzard's world map (on by default, with
   a toggle button in the map's corner), and a small notification when a visitor is on the way to
   you.
 
@@ -55,7 +55,7 @@ Network** section shows every place where a network player is resting right now.
 
 Settings live behind the gear in the window: Liminal Network (sharing, friends & guild only, a
 confirmation before a mage joins your party), Travel (whisper template, tip text, leave the party
-after arriving), and Map (world-map discs and their opacity, an option to hide the other
+after arriving), and Map (world-map inn spots and their opacity, an option to hide the other
 faction's towns and capitals from the lists and maps, minimap button).
 
 ## Credits
