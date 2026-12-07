@@ -24,16 +24,19 @@ Scripts live in `scripts/`; run them from the repo root (`D:\Programming\WoWAddo
 v<version>
 
 New Features
-- Short title — what the player can now do, one line.
+- One short line: the feature and what the player can do with it
 
 Improvements
 - ...
 
-Fixes
+Bug Fixes
 - ...
 ```
 
-- Keep only sections that have bullets. One bullet per change.
+- Same headings as Hearth & Seek (New Features / Improvements / Bug Fixes). The first
+  release's header was `v1.0.0 — Initial Release`.
+- Keep only sections that have bullets. One bullet per change, one line, no trailing period,
+  no "Title — description" prefix; keep it brief (see v1.0.0.txt).
 - Write for players: what they see and do. No internals, no review fixes, no refactors,
   no file names, no tooling.
 - Show the draft to the user and wait for approval before packaging.

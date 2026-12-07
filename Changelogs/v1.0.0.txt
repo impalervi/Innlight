@@ -1,17 +1,15 @@
-v1.0.0
+v1.0.0 — Initial Release
 
 New Features
-- A map of lit inns — /inn opens a window with the game's own world map on the left and a quest-log style list on the right. Every known inn shows a disc; inns where someone you can travel to is resting light up with a lantern (full colour for Liminal Network players, grey for players found by a search).
-- Liminal Network — Innlight talks to every addon built on LibSharedScrollsNetwork-3.0, so players using other Liminal Passage addons show up on your map too. The list's Liminal Network section shows every place where a network player is resting right now.
-- Share where you rest — while you rest at an inn or in a city, other network players can find you and a mage can request passage to you. Limit it to friends & guild, or get a popup before a mage joins your party. Turn it off any time in Settings or with /inn share off.
-- Search a zone or town — click a '?' disc, pick a place from the Zones list, or type /inn scan <zone or town> to look for players there with a single /who.
-- One-click travel — every player row has Passage, Whisper, Invite and Teleport buttons, and party members are highlighted. Teleport targets your host and reads the Scroll of Liminal Passage; the summon is accepted only for that host, right after you used the scroll. A trip banner follows you until you arrive, with a Cancel button.
-- Your own words — write your whisper with {name}, {town}, {zone} and {tip}, watch the live preview, and set your own tip text.
-- Host notifications — when you host, a small toast tells you a visitor is on the way, has arrived, or cancelled (held back while you are in combat).
-- Leave the party after you arrive — optional, in Settings -> Travel.
-- Compact mode — the maximize/minimize button (or /inn compact) switches to a small window with a preview map of the selected place.
-- Inn spots on the world map — the inn spots show on Blizzard's world map as well (on by default), smaller on continent and world maps, with adjustable opacity. Turn them off with the button in the map's corner or in Settings -> Map.
-- Hide the other faction's inns — optional (off by default; Settings -> Map): the other faction's towns and capitals (and zones with no other inn) leave the Zones list, the search suggestions and the '?' discs. Either way, clicking a zone's disc on the world map searches a town of your own faction when the zone has one.
-- Minimap button — left-click opens Innlight, right-click toggles compact mode; hide it with /inn minimap.
-- 54 hand-checked innkeeper locations across 41 zones, including Forever's new zones, with capitals marked.
-- Type /inn help for the full command list.
+- Map of every inn, on the game's own world map; inns with a player you can reach light up
+- Liminal Network: see players of the other Liminal Passage addons, and be seen by them
+- Share where you rest so mages can request passage to you (friends & guild only, or off)
+- Search a zone or town with one /who
+- Passage, Whisper, Invite and Teleport buttons on every player; a trip banner until you arrive
+- Whisper template with {name}, {town}, {zone} and {tip}
+- Notifications when a visitor is on the way
+- Inn spots on Blizzard's world map, with a toggle button in the map's corner
+- Option to hide the other faction's inns
+- Compact mode and a minimap button
+- 54 innkeeper locations across 41 zones, including Forever's new zones
+- /inn help lists every command
