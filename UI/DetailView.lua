@@ -750,6 +750,7 @@ local function ShowSecure(icon)
   local name = HostTarget(icon.row and icon.row.host)
   if not name then return false end
   b.owner = icon
+  b.innlightWindowChild = true -- counts as a click inside the window for focus stacking
   b.hostName = name
   b:SetAttribute("macrotext", "")
   b:ClearAllPoints()

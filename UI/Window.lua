@@ -268,7 +268,12 @@ end
 -- tree carries its own explicit strata and is realigned on every change
 -- (NS.MapView.AlignStrata), so it never ends up behind the window.
 
+-- Focus-driven stacking. Other add-on windows mostly live in HIGH; Blizzard's panels (and
+-- Hearth & Seek) in MEDIUM, where "click brings to front" only works within one layer. So:
+-- a click inside this window lifts it to FOCUS_STRATA (or the open world map's layer) and
+-- raises it; a click anywhere else drops it back to BASE_STRATA. The focused window wins.
 local BASE_STRATA = "MEDIUM"
+local FOCUS_STRATA = "HIGH"
 local MAP_STRATA_FALLBACK = "HIGH"
 local STRATA_RANK = {
   BACKGROUND = 1, LOW = 2, MEDIUM = 3, HIGH = 4, DIALOG = 5, FULLSCREEN = 6,
@@ -295,15 +300,6 @@ local function SetWindowStrata(f, strata)
   end
 end
 
--- Over Blizzard's world map while it is open: its strata, raised to the top. True if so.
-local function MatchWorldMap()
-  local strata = frame and WorldMapStrata()
-  if not strata then return false end
-  SetWindowStrata(frame, strata)
-  pcall(frame.Raise, frame)
-  return true
-end
-
 -- The frame under the cursor (GetMouseFoci, else the older GetMouseFocus).
 local function MouseFocus()
   local foci = _G.GetMouseFoci
@@ -324,7 +320,7 @@ local function MouseInWindow()
   local f = MouseFocus()
   for _ = 1, 40 do
     if type(f) ~= "table" then return false end
-    if f == frame then return true end
+    if f == frame or f.innlightWindowChild then return true end -- e.g. the shared Teleport button
     if type(f.GetParent) ~= "function" then return false end
     local ok, parent = pcall(f.GetParent, f)
     if not ok then return false end
@@ -333,8 +329,23 @@ local function MouseInWindow()
   return false
 end
 
--- A click on the window while it is still under an open world map (it was shown before the
--- map opened) lifts it over the map; in the same strata SetToplevel does the rest.
+-- The strata a focused window should have: the open world map's layer when that is above
+-- FOCUS_STRATA, else FOCUS_STRATA.
+local function FocusStrata()
+  local map = WorldMapStrata()
+  if map and (STRATA_RANK[map] or 0) > (STRATA_RANK[FOCUS_STRATA] or 0) then return map end
+  return FOCUS_STRATA
+end
+
+--- Lifts the window to the focused layer and raises it (shown, or clicked).
+function NS.Window.Focus()
+  if not frame then return end
+  SetWindowStrata(frame, FocusStrata())
+  pcall(frame.Raise, frame)
+end
+
+-- Every mouse-down decides the stacking: inside the window (or its toast/popups parented
+-- to it) -> focus; outside -> back to the base layer so the clicked window shows above.
 local clickWatch = nil
 local function WatchClicks()
   if clickWatch then return end
@@ -342,8 +353,11 @@ local function WatchClicks()
   if not pcall(clickWatch.RegisterEvent, clickWatch, "GLOBAL_MOUSE_DOWN") then return end
   clickWatch:SetScript("OnEvent", function()
     if not frame or not frame:IsVisible() then return end
-    local strata = WorldMapStrata()
-    if strata and frame:GetFrameStrata() ~= strata and MouseInWindow() then MatchWorldMap() end
+    if MouseInWindow() then
+      NS.Window.Focus()
+    elseif frame:GetFrameStrata() ~= BASE_STRATA then
+      SetWindowStrata(frame, BASE_STRATA)
+    end
   end)
 end
 
@@ -918,7 +932,7 @@ function NS.Window.Show()
   if not NS.Window.Create() then return end
   frame:SetAlpha(0)
   frame:Show()
-  MatchWorldMap() -- over Blizzard's world map when it is open
+  NS.Window.Focus() -- shown = focused: HIGH, or the open world map's layer
   KeepReachable()
   W.Sound("IG_QUEST_LOG_OPEN")
   NS.Style.Fade(frame, 1, 0.12)
@@ -955,7 +969,7 @@ function NS.Window.OpenCompactAt(dest)
   if zoneID then NS.Events:Fire("SEARCH_REQUESTED", zoneID, townName, destKey) end
   if not frame:IsShown() then NS.Window.Show() end
   -- Opened from the world map: over it, even when the window was already shown under it.
-  MatchWorldMap()
+  NS.Window.Focus()
 end
 
 function NS.Window.Hide()
