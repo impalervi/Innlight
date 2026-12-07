@@ -336,6 +336,7 @@ NS.TEXTURE_PATHS = {
   "Interface\\Minimap\\MiniMap-TrackingBorder",
   "Interface\\Minimap\\Tracking\\Innkeeper",
   "Interface\\Minimap\\UI-Minimap-Background",
+  "Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight",
   "Interface\\QuestFrame\\UI-QuestTitleHighlight",
   "Interface\\Tooltips\\UI-Tooltip-Background",
   "Interface\\Tooltips\\UI-Tooltip-Border",

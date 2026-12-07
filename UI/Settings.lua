@@ -582,6 +582,14 @@ function NS.Settings.Create(parent)
   end)
   Sync()
 
+  --- Re-reads every control from the saved settings while the pane is on screen (a setting
+  --- changed from outside it, e.g. the world map button); a hidden pane syncs on its next show.
+  function NS.Settings.Refresh()
+    if frame:IsVisible() then Sync() end
+  end
+  -- The world map discs turned on or off from elsewhere (the world map button).
+  NS.Events:Register("WORLD_MAP_SPOTS_CHANGED", NS.Settings, function() NS.Settings.Refresh() end)
+
   NS.Settings.frame = frame
   return frame
 end

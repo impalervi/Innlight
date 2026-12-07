@@ -35,6 +35,7 @@ UI\Templates.xml
 UI\Widgets.lua
 UI\MapView.lua
 UI\WorldMapPins.lua
+UI\WorldMapButton.lua
 UI\ListView.lua
 UI\MapPreview.lua
 UI\DetailView.lua

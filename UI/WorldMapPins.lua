@@ -122,6 +122,8 @@ end
 local function Enabled()
   return not (NS.db and NS.db.worldMapSpots == false)
 end
+--- True while the discs are on (db.worldMapSpots, on unless set false).
+M.IsEnabled = Enabled
 
 -- Instances (dungeon, raid, orphan maps) get no discs: nobody rests at an inn there.
 local function Skipped(mapID)
@@ -220,10 +222,13 @@ function M.Refresh()
   end
 end
 
---- Settings: turns the world map discs on or off, applied at once.
+--- Settings and the world map button: turns the world map discs on or off, applied at
+--- once. Fires WORLD_MAP_SPOTS_CHANGED(on) so every control showing the state follows.
 function M.SetEnabled(on)
-  if NS.db then NS.db.worldMapSpots = on and true or false end
+  on = on and true or false
+  if NS.db then NS.db.worldMapSpots = on end
   M.Refresh()
+  NS.Events:Fire("WORLD_MAP_SPOTS_CHANGED", on)
 end
 
 -- Re-applies the resting opacity to the discs on the open map (a hovered one stays opaque).
