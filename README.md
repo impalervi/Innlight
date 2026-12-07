@@ -17,25 +17,22 @@
 
 ## What it does
 
-The Scroll of Liminal Passage lets a mage teleport to a party member, as long as both are resting
-at an inn or in a city. Innlight turns that into a map:
+The Scroll of Liminal Passage lets a mage teleport to a party member while both are resting at an
+inn or in a city. Innlight puts that on the map:
 
-- **The real map, lit by inns.** Blizzard's own world map inside a native window. Every known inn
-  shows a disc; inns where someone you can travel to is resting light up with a lantern.
-- **The Liminal Network.** Innlight is built on LibSharedScrollsNetwork-3.0, the shared network
-  used by several Liminal Passage addons, so their players appear on your map and yours on theirs.
-  While you rest at an inn or in a city, other network players can find you and a mage can request
-  passage to you.
-- **Search anywhere.** Click a `?` disc, pick a place from the Zones list, or type a town name: one
-  `/who` finds the players there, including people without any addon.
-- **One-click travel.** Each player row has **Passage** (their addon invites you), **Whisper**,
-  **Invite** and **Teleport**. Teleport targets your host and uses the scroll; the summon is
-  accepted only for that host, right after you used it. Party members are highlighted, and a trip
-  banner follows you until you arrive.
-- **Your own words.** Write the whisper with `{name}`, `{town}`, `{zone}` and `{tip}` and watch the
-  live preview.
-- **Compact mode**, a **minimap button**, optional inn discs on **Blizzard's world map**, and host
-  toasts when a visitor is on the way.
+- **Inns on the real map.** Blizzard's own world map inside a native window. Every known inn
+  shows a disc, and inns where someone is resting light up.
+- **Liminal Network.** Built on LibSharedScrollsNetwork-3.0, the shared network used by several
+  Liminal Passage addons: their players appear on your map and yours on theirs. While you rest at
+  an inn or in a city, other network players can see you and a mage can request passage to you.
+- **Search.** Click a `?` disc, pick a place from the Zones list, or type a town name: one `/who`
+  lists the players there, including people without any addon.
+- **Travel.** Each player row has Passage (their addon invites you), Whisper, Invite and Teleport.
+  Teleport targets your host and uses the scroll; the summon is accepted only for that host.
+  Party members are highlighted, and a trip banner follows you until you arrive.
+- **Whisper template** with `{name}`, `{town}`, `{zone}` and `{tip}` placeholders and a live preview.
+- **Compact mode**, a **minimap button**, optional inn discs on Blizzard's world map, and a
+  small notification when a visitor is on the way to you.
 
 ## Installing
 
@@ -67,22 +64,6 @@ Network** section shows every place where a network player is resting right now.
 Settings live behind the gear in the window: Liminal Network (sharing, friends & guild only, a
 confirmation before a mage joins your party), Travel (whisper template, tip text, leave the party
 after arriving), and Map (world-map discs and their opacity, minimap button).
-
-## Building from source
-
-```powershell
-# mirror the repo into your WoW Forever install (set wowDir in deploy.config.json first)
-powershell -ExecutionPolicy Bypass -File scripts/deploy.ps1
-
-# bump the version in the TOC and Core/Init.lua and scaffold the changelog
-powershell -ExecutionPolicy Bypass -File scripts/bump-version.ps1 <version>
-
-# lint, check the changelog and build dist/Innlight-<version>.zip (add -Deploy to mirror too)
-powershell -ExecutionPolicy Bypass -File scripts/publish.ps1
-```
-
-`scripts/deploy.sh` does the mirroring on macOS and Linux. Design notes, research and the
-in-game test checklist are under `Docs/`.
 
 ## Credits
 
