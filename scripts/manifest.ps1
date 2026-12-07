@@ -9,10 +9,10 @@
       - Innlight.toc
       - every file the TOC loads; XML files are followed (<Script file> / <Include file>)
       - the TOC's IconTexture and every Media\ texture the shipped Lua refers to
-      - the upstream LICENSE/COPYING notice inside each bundled library folder (the
-        library's licence requires its notice to travel with copies of the code)
-    Anything else (README, LICENSE of our own code, Art, Docs, scripts, library docs,
-    spare textures) stays out. A texture only ships when the TOC or the Lua names it.
+      - the licence files: LICENSE at the repo root, everything under LICENSES\, and the
+        upstream LICENSE/COPYING notice inside each bundled library folder
+    Anything else (README, Art, Docs, scripts, library docs, spare textures) stays out.
+    A texture only ships when the TOC or the Lua names it.
 #>
 
 function Get-ShippedFiles {
@@ -89,12 +89,22 @@ function Get-ShippedFiles {
         }
     }
 
-    # 3. The upstream licence notice of every bundled library that carries one.
+    # 3. Licence files: ours at the root, third-party notices under LICENSES\, and the
+    #    upstream notice of every bundled library that carries one.
+    $licenceName = '^(LICENSE|LICENCE|COPYING)(\..*)?$'
+    Get-ChildItem -LiteralPath $RepoRoot -File |
+        Where-Object { $_.Name -match $licenceName } |
+        ForEach-Object { Add-Shipped $_.Name 'the licence files' }
+    $licensesDir = Join-Path $RepoRoot 'LICENSES'
+    if (Test-Path -LiteralPath $licensesDir -PathType Container) {
+        Get-ChildItem -LiteralPath $licensesDir -Recurse -File |
+            ForEach-Object { Add-Shipped $_.FullName.Substring($RepoRoot.Length).TrimStart('\') 'the licence files' }
+    }
     $libDirs = @($files | Where-Object { $_ -match '^Libs\\[^\\]+\\' } |
         ForEach-Object { ($_ -split '\\')[0..1] -join '\' } | Sort-Object -Unique)
     foreach ($libDir in $libDirs) {
         Get-ChildItem -LiteralPath (Join-Path $RepoRoot $libDir) -File |
-            Where-Object { $_.Name -match '^(LICENSE|LICENCE|COPYING)(\..*)?$' } |
+            Where-Object { $_.Name -match $licenceName } |
             ForEach-Object { Add-Shipped (Join-Path $libDir $_.Name) "the licence of $libDir" }
     }
 

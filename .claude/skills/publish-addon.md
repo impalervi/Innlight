@@ -50,8 +50,9 @@ Fixes
   addon "Out of date" for players: release blocker.
 - The zip and the dev mirror are derived from the TOC by `scripts/manifest.ps1`: the TOC,
   every file it (and its XML files) loads, the textures the TOC/Lua name under `Media\`, and
-  each bundled library's own LICENSE notice. Nothing else ships. A new texture ships only once
-  the TOC or a Lua file references it; publish prints what it left out.
+  the licence files (`LICENSE`, `LICENSES/`, each bundled library's own LICENSE). Nothing else
+  ships. A new texture ships only once the TOC or a Lua file references it; publish prints
+  what it left out.
 
 ## 3. Lint
 
@@ -63,11 +64,11 @@ Fixes
 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/publish.ps1`
 
 Checks version sync and the changelog (no `TODO` left), runs luacheck, and writes
-`dist/Innlight-<version>.zip` with a top-level `Innlight/` folder holding only the game files
-(`Innlight.toc`, `Core/`, `Data/`, `UI/`, `Libs/` incl. LibSharedScrollsNetwork's LICENSE,
-the referenced `Media/*.tga`). README, our LICENSE, `LICENSES/`, `Art/`, `Docs/`, `scripts/`,
-library docs and spare textures never ship; the OpenMap MIT notice travels inside
-`Data/Reveal.lua`. List the zip, check the "Left out" lines publish printed, report path and size.
+`dist/Innlight-<version>.zip` with a top-level `Innlight/` folder holding the game files
+(`Innlight.toc`, `Core/`, `Data/`, `UI/`, `Libs/`, the referenced `Media/*.tga`) plus the
+licence files (`LICENSE`, `LICENSES/`, LibSharedScrollsNetwork's LICENSE). README, `Art/`,
+`Docs/`, `scripts/`, `Media/screenshots/`, library docs and spare textures never ship.
+List the zip, check the "Left out" lines publish printed, report path and size.
 
 ## 5. Deploy
 
