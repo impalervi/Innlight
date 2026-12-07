@@ -1,0 +1,3 @@
+# Scraped HTML pages are third-party and large; only the small tooltip JSON is kept.
+cache/*.html
+__pycache__/

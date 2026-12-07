@@ -1,0 +1,498 @@
+{
+ "11103": {
+  "name": "Innkeeper Lyshaerya",
+  "zone": "Desolace",
+  "x": 66.3,
+  "y": 6.6,
+  "side": "Alliance",
+  "title": "Innkeeper"
+ },
+ "11106": {
+  "name": "Innkeeper Sikewa",
+  "zone": "Desolace",
+  "x": 24.1,
+  "y": 68.2,
+  "side": "Horde",
+  "title": "Innkeeper"
+ },
+ "11116": {
+  "name": "Innkeeper Abeqwa",
+  "zone": "Thousand Needles",
+  "x": 46.1,
+  "y": 51.5,
+  "side": "Horde",
+  "title": "Innkeeper"
+ },
+ "11118": {
+  "name": "Innkeeper Vizzie",
+  "zone": "Winterspring",
+  "x": 61.4,
+  "y": 38.8,
+  "side": "Alliance and Horde",
+  "title": "Innkeeper"
+ },
+ "12196": {
+  "name": "Innkeeper Kaylisk",
+  "zone": "Ashenvale",
+  "x": 74.0,
+  "y": 60.7,
+  "side": "Horde",
+  "title": "Innkeeper"
+ },
+ "1247": {
+  "name": "Innkeeper Belm",
+  "zone": "Dun Morogh",
+  "x": 47.4,
+  "y": 52.5,
+  "side": "Alliance",
+  "title": "Innkeeper"
+ },
+ "1464": {
+  "name": "Innkeeper Helbrek",
+  "zone": "Wetlands",
+  "x": 10.7,
+  "y": 61.0,
+  "side": "Alliance",
+  "title": "Innkeeper"
+ },
+ "14731": {
+  "name": "Lard",
+  "zone": "The Hinterlands",
+  "x": 78.1,
+  "y": 81.4,
+  "side": "Horde",
+  "title": "Innkeeper"
+ },
+ "15174": {
+  "name": "Calandrath",
+  "zone": "Silithus",
+  "x": 51.9,
+  "y": 39.2,
+  "side": "Alliance and Horde",
+  "title": "Innkeeper"
+ },
+ "16256": {
+  "name": "Jessica Chambers",
+  "zone": "Eastern Plaguelands",
+  "x": 71.8,
+  "y": 48.5,
+  "side": "Alliance and Horde",
+  "title": "Innkeeper"
+ },
+ "16458": {
+  "name": "Innkeeper Faralia",
+  "zone": "Stonetalon Mountains",
+  "x": 35.8,
+  "y": 5.7,
+  "side": "Alliance",
+  "title": "Innkeeper"
+ },
+ "215643": {
+  "name": "Tokal",
+  "zone": "Stranglethorn Vale",
+  "x": 27.0,
+  "y": 77.3,
+  "side": "Alliance and Horde",
+  "title": "Innkeeper"
+ },
+ "221656": {
+  "name": "Stern-faced Bar Patron",
+  "zone": "Dustwallow Marsh",
+  "x": 66.5,
+  "y": 45.3,
+  "side": "Alliance",
+  "title": "Innkeeper"
+ },
+ "2352": {
+  "name": "Innkeeper Anderson",
+  "zone": "Hillsbrad Foothills",
+  "x": 51.2,
+  "y": 58.9,
+  "side": "Alliance",
+  "title": "Innkeeper"
+ },
+ "2388": {
+  "name": "Innkeeper Shay",
+  "zone": "Hillsbrad Foothills",
+  "x": 62.8,
+  "y": 19.0,
+  "side": "Horde",
+  "title": "Innkeeper"
+ },
+ "240482": {
+  "name": "Berdun Cliffbrew",
+  "zone": "Azshara",
+  "x": 12.6,
+  "y": 77.4,
+  "side": "Alliance",
+  "title": "Innkeeper"
+ },
+ "243815": {
+  "name": "Sebelia",
+  "zone": "Mount Hyjal",
+  "x": 70.9,
+  "y": 51.6,
+  "side": "Alliance and Horde",
+  "title": "Innkeeper"
+ },
+ "244512": {
+  "name": "Ortak Lomgok",
+  "zone": "Mount Hyjal",
+  "x": 12.9,
+  "y": 52.9,
+  "side": "Horde",
+  "title": "Innkeeper"
+ },
+ "252691": {
+  "name": "Adarien",
+  "zone": "Shen'dralas",
+  "x": 42.4,
+  "y": 69.7,
+  "side": "Alliance and Horde",
+  "title": "Innkeeper"
+ },
+ "254089": {
+  "name": "Coriella Calmbreeze",
+  "zone": "Zephras Isle",
+  "x": 43.0,
+  "y": 43.2,
+  "side": "Alliance and Horde",
+  "title": "Innkeeper"
+ },
+ "255894": {
+  "name": "Innkeeper Zizplink",
+  "zone": "Riverglades",
+  "x": 78.8,
+  "y": 54.0,
+  "side": "Alliance and Horde",
+  "title": "Innkeeper"
+ },
+ "255940": {
+  "name": "Donaal Downbreeze",
+  "zone": "Zephras Isle",
+  "x": 62.2,
+  "y": 72.6,
+  "side": "Alliance and Horde",
+  "title": "Innkeeper"
+ },
+ "256675": {
+  "name": "Innkeeper Toka",
+  "zone": "Riverglades",
+  "x": 58.0,
+  "y": 45.1,
+  "side": "Horde",
+  "title": "Innkeeper"
+ },
+ "257595": {
+  "name": "Barracks Master Harlan",
+  "zone": "Riverglades",
+  "x": 64.6,
+  "y": 84.2,
+  "side": "Not listed",
+  "title": "Bartender"
+ },
+ "258380": {
+  "name": "Caitir Flinthew",
+  "zone": "Mount Hyjal",
+  "x": 15.7,
+  "y": 50.5,
+  "side": "Alliance",
+  "title": "Innkeeper"
+ },
+ "28686": {
+  "name": "Caliel Brightwillow",
+  "zone": "Alterac Mountains",
+  "x": 11.3,
+  "y": 66.1,
+  "side": "Hostile to both",
+  "title": "Assistant Innkeeper"
+ },
+ "28687": {
+  "name": "Amisi Azuregaze",
+  "zone": "Alterac Mountains",
+  "x": 18.2,
+  "y": 66.6,
+  "side": "Alliance",
+  "title": "Innkeeper"
+ },
+ "295": {
+  "name": "Innkeeper Farley",
+  "zone": "Elwynn Forest",
+  "x": 43.8,
+  "y": 65.8,
+  "side": "Alliance",
+  "title": "Innkeeper"
+ },
+ "32411": {
+  "name": "Afsaneh Asrar",
+  "zone": "Alterac Mountains",
+  "x": 17.8,
+  "y": 66.4,
+  "side": "Alliance",
+  "title": "Assistant Innkeeper"
+ },
+ "32413": {
+  "name": "Isirami Fairwind",
+  "zone": "Alterac Mountains",
+  "x": 12.1,
+  "y": 66.4,
+  "side": "Alliance",
+  "title": "Innkeeper"
+ },
+ "3934": {
+  "name": "Innkeeper Boorand Plainswind",
+  "zone": "The Barrens",
+  "x": 52.0,
+  "y": 29.9,
+  "side": "Horde",
+  "title": "Innkeeper"
+ },
+ "5111": {
+  "name": "Innkeeper Firebrew",
+  "zone": "Ironforge",
+  "x": 18.2,
+  "y": 51.5,
+  "side": "Alliance",
+  "title": "Innkeeper"
+ },
+ "5688": {
+  "name": "Innkeeper Renee",
+  "zone": "Tirisfal Glades",
+  "x": 61.7,
+  "y": 52.1,
+  "side": "Horde",
+  "title": "Innkeeper"
+ },
+ "5814": {
+  "name": "Innkeeper Thulbek",
+  "zone": "Stranglethorn Vale",
+  "x": 31.5,
+  "y": 29.8,
+  "side": "Horde",
+  "title": "Innkeeper"
+ },
+ "6272": {
+  "name": "Innkeeper Janene",
+  "zone": "Dustwallow Marsh",
+  "x": 66.6,
+  "y": 45.2,
+  "side": "Alliance",
+  "title": "Innkeeper"
+ },
+ "6727": {
+  "name": "Innkeeper Brianna",
+  "zone": "Redridge Mountains",
+  "x": 21.9,
+  "y": 44.8,
+  "side": "Alliance",
+  "title": "Innkeeper"
+ },
+ "6734": {
+  "name": "Innkeeper Hearthstove",
+  "zone": "Loch Modan",
+  "x": 35.5,
+  "y": 48.4,
+  "side": "Alliance",
+  "title": "Innkeeper"
+ },
+ "6735": {
+  "name": "Innkeeper Saelienne",
+  "zone": "Darnassus",
+  "x": 67.4,
+  "y": 15.7,
+  "side": "Alliance",
+  "title": "Innkeeper"
+ },
+ "6736": {
+  "name": "Innkeeper Keldamyr",
+  "zone": "Teldrassil",
+  "x": 55.6,
+  "y": 59.8,
+  "side": "Alliance",
+  "title": "Innkeeper"
+ },
+ "6737": {
+  "name": "Innkeeper Shaussiy",
+  "zone": "Darkshore",
+  "x": 37.0,
+  "y": 44.1,
+  "side": "Alliance",
+  "title": "Innkeeper"
+ },
+ "6738": {
+  "name": "Innkeeper Kimlya",
+  "zone": "Ashenvale",
+  "x": 37.0,
+  "y": 49.2,
+  "side": "Alliance",
+  "title": "Innkeeper"
+ },
+ "6739": {
+  "name": "Innkeeper Bates",
+  "zone": "Silverpine Forest",
+  "x": 43.2,
+  "y": 41.3,
+  "side": "Horde",
+  "title": "Innkeeper"
+ },
+ "6740": {
+  "name": "Innkeeper Allison",
+  "zone": "Stormwind City",
+  "x": 60.4,
+  "y": 75.3,
+  "side": "Alliance",
+  "title": "Innkeeper"
+ },
+ "6741": {
+  "name": "Innkeeper Norman",
+  "zone": "Undercity",
+  "x": 67.7,
+  "y": 37.9,
+  "side": "Horde",
+  "title": "Innkeeper"
+ },
+ "6746": {
+  "name": "Innkeeper Pala",
+  "zone": "Thunder Bluff",
+  "x": 45.8,
+  "y": 64.7,
+  "side": "Horde",
+  "title": "Innkeeper"
+ },
+ "6747": {
+  "name": "Innkeeper Kauth",
+  "zone": "Mulgore",
+  "x": 45.9,
+  "y": 64.2,
+  "side": "Horde",
+  "title": "Innkeeper"
+ },
+ "6778": {
+  "name": "Melika Isenstrider",
+  "zone": "Elwynn Forest",
+  "x": 43.5,
+  "y": 66.2,
+  "side": "Alliance",
+  "title": "Assistant Innkeeper"
+ },
+ "6790": {
+  "name": "Innkeeper Trelayne",
+  "zone": "Duskwood",
+  "x": 73.9,
+  "y": 44.4,
+  "side": "Alliance",
+  "title": "Innkeeper"
+ },
+ "6791": {
+  "name": "Innkeeper Wiley",
+  "zone": "The Barrens",
+  "x": 62.1,
+  "y": 39.4,
+  "side": "Alliance and Horde",
+  "title": "Innkeeper"
+ },
+ "6807": {
+  "name": "Innkeeper Skindle",
+  "zone": "Stranglethorn Vale",
+  "x": 27.0,
+  "y": 77.3,
+  "side": "Alliance and Horde",
+  "title": "Innkeeper"
+ },
+ "6928": {
+  "name": "Innkeeper Grosk",
+  "zone": "Durotar",
+  "x": 51.5,
+  "y": 41.6,
+  "side": "Horde",
+  "title": "Innkeeper"
+ },
+ "6929": {
+  "name": "Innkeeper Gryshka",
+  "zone": "Orgrimmar",
+  "x": 54.1,
+  "y": 68.4,
+  "side": "Horde",
+  "title": "Innkeeper"
+ },
+ "6930": {
+  "name": "Innkeeper Karakul",
+  "zone": "Swamp of Sorrows",
+  "x": 45.2,
+  "y": 56.7,
+  "side": "Horde",
+  "title": "Innkeeper"
+ },
+ "7714": {
+  "name": "Innkeeper Byula",
+  "zone": "The Barrens",
+  "x": 45.6,
+  "y": 59.0,
+  "side": "Horde",
+  "title": "Innkeeper"
+ },
+ "7731": {
+  "name": "Innkeeper Jayka",
+  "zone": "Stonetalon Mountains",
+  "x": 47.5,
+  "y": 62.1,
+  "side": "Horde",
+  "title": "Innkeeper"
+ },
+ "7733": {
+  "name": "Innkeeper Fizzgrimble",
+  "zone": "Tanaris",
+  "x": 52.5,
+  "y": 27.9,
+  "side": "Alliance and Horde",
+  "title": "Innkeeper"
+ },
+ "7736": {
+  "name": "Innkeeper Shyria",
+  "zone": "Feralas",
+  "x": 31.0,
+  "y": 43.5,
+  "side": "Alliance",
+  "title": "Innkeeper"
+ },
+ "7737": {
+  "name": "Innkeeper Greul",
+  "zone": "Feralas",
+  "x": 74.8,
+  "y": 45.2,
+  "side": "Horde",
+  "title": "Innkeeper"
+ },
+ "7744": {
+  "name": "Innkeeper Thulfram",
+  "zone": "The Hinterlands",
+  "x": 14.2,
+  "y": 41.6,
+  "side": "Alliance",
+  "title": "Innkeeper"
+ },
+ "8931": {
+  "name": "Innkeeper Heather",
+  "zone": "Westfall",
+  "x": 52.9,
+  "y": 53.7,
+  "side": "Alliance",
+  "title": "Innkeeper"
+ },
+ "9356": {
+  "name": "Innkeeper Shul'kar",
+  "zone": "Badlands",
+  "x": 2.8,
+  "y": 45.9,
+  "side": "Horde",
+  "title": "Innkeeper"
+ },
+ "9501": {
+  "name": "Innkeeper Adegwa",
+  "zone": "Arathi Highlands",
+  "x": 73.8,
+  "y": 32.5,
+  "side": "Horde",
+  "title": "Innkeeper"
+ }
+}
