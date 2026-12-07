@@ -244,6 +244,21 @@ function NS.Settings.Create(parent)
         DB().showSelf = on
         if NS.MapView and NS.MapView.Refresh then NS.MapView:Refresh() end
       end },
+    -- Off by default: every inn is offered. Places where players were found always stay.
+    { kind = "check", label = "Hide the other faction's inns",
+      get = function() return DB().hideOtherFaction == true end,
+      set = function(on)
+        if NS.Model and NS.Model.SetHideOtherFaction then
+          -- Saves db.hideOtherFaction and fires FACTION_FILTER_CHANGED: the place list and
+          -- both maps rebuild on it.
+          NS.Model.SetHideOtherFaction(on)
+        else
+          DB().hideOtherFaction = on
+        end
+      end,
+      tip = "The other faction's towns and capitals, and zones with no other inn, disappear from "
+        .. "the Zones list, the search suggestions and the \"?\" discs on both maps. Places where "
+        .. "players were found always stay." },
     { kind = "check", label = "Show the Liminal Network list",
       get = function() return DB().showOnlineList ~= false end,
       set = function(on)

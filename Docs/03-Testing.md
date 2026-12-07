@@ -84,7 +84,31 @@ remember the mode after `/reload`.
    with other Liminal Network users while you rest. Turn it off in Settings if you
    prefer." It never prints again.
 
-## 7. Crash log: finding a bad file id
+## 7. World map discs and the faction filter
+
+1. Fresh saved variables (or `worldMapSpots` never set): open the world map (M). Our discs
+   show without touching Settings, at the "Spot opacity" alpha, opaque on hover.
+2. The round button in the map's top-left corner: a click turns the discs off (button
+   greyed and faded), another turns them back on; its tooltip says "On"/"Off". With the
+   Settings pane open, its checkbox and the opacity slider follow each click. `/reload`
+   keeps the choice.
+3. Disc sizes, `/inn demo` on, a lit disc (lantern emblem) and a "?" disc in view each time:
+   - a zone map (Elwynn Forest): the usual size, growing a little as you zoom in;
+   - a continent (Eastern Kingdoms, Kalimdor): clearly smaller, the emblem no longer
+     towering over the "?" discs;
+   - the world map (Azeroth): smaller still.
+   Go zone → continent → zone a few times: a disc never keeps the other map's size. Our own
+   window's map keeps its old sizes.
+4. Settings -> Map, "Hide the other faction's inns" (off by default). Off: an Alliance
+   character sees Tarren Mill, Orgrimmar and Thunder Bluff in the Zones list, the
+   suggestions ("tarr") and as "?" discs. Turn it on: they leave the dropdown, the
+   suggestions and the "?" discs on our map and on the open world map at once, no
+   `/reload`. Zones with players (`/inn demo`: Orgrimmar) keep their disc. Turn it off:
+   everything is back.
+5. Either way, a Horde character clicking the Hillsbrad Foothills disc on the world map
+   searches Tarren Mill, never Southshore.
+
+## 8. Crash log: finding a bad file id
 
 If the client crashes with "Async Reading: FileData ID NNNNNN" in the crash log:
 1. Note the id and the map that was open (`/inn mapdebug` prints the canvas map id).
@@ -94,7 +118,7 @@ If the client crashes with "Async Reading: FileData ID NNNNNN" in the crash log:
 3. Report the matching line. A reveal id is added to `NS.Reveal.BAD_IDS`
    (Core/Reveal.lua); a texture path is replaced with a proven one.
 
-## 8. Other commands
+## 9. Other commands
 
 `/inn maps <name>` searches the zone index (e.g. `/inn maps zephras`); `/inn help` prints the
 command list; any unknown command prints it too.

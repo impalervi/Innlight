@@ -413,8 +413,9 @@ local function OnMap(x, y)
   return x and y and x >= 0 and x <= 1 and y >= 0 and y <= 1
 end
 
--- Zone map: a "?" on every settlement that has no pin of its own. Nothing in a capital zone
--- (its city disc, if anyone is there, is the whole zone).
+-- Zone map: a "?" on every settlement offered to the player (NS.Model.UsableSettlement:
+-- with db.hideOtherFaction on, none of the other faction's inns) that has no pin of its own.
+-- Nothing in a capital zone (its city disc, if anyone is there, is the whole zone).
 local function AddZoneSuggestions(toMapID, out)
   local zoneID, zoneName = NS.Maps.ZoneFromMap(toMapID)
   zoneID = zoneID or toMapID
@@ -433,7 +434,7 @@ local function AddZoneSuggestions(toMapID, out)
   end
   for _, s in ipairs(list) do
     if type(s.name) == "string" and type(s.x) == "number" and type(s.y) == "number"
-        and not taken[s.name:lower()] then
+        and not taken[s.name:lower()] and NS.Model.UsableSettlement(s) then
       local px, py = NS.Maps.Project(zoneID, s.x, s.y, toMapID)
       if OnMap(px, py) then out[#out + 1] = Suggestion(zoneID, zoneName, s, px, py) end
     end
@@ -441,8 +442,11 @@ local function AddZoneSuggestions(toMapID, out)
 end
 
 -- Continent / world map: a "?" at the centre of every zone (and capital zone) under it
--- that has a primary town and no aggregate pin. On the world map that is every continent's
--- zones whose centre projects onto it. `occupied` is the aggregate pins' zone set.
+-- that has a primary town offered to the player and no aggregate pin: with
+-- db.hideOtherFaction on, a zone whose only inns belong to the other faction (that
+-- faction's capitals included) gets none. On the world map that is every continent's zones
+-- whose centre projects onto it. `occupied` is the aggregate pins' zone set (discs with
+-- players stay, whatever the faction).
 local function AddOverviewSuggestions(toMapID, isWorld, occupied, out)
   if not NS.Model.PrimaryTown then return end
   for zoneID, entry in pairs(NS.Maps.byID or {}) do
@@ -450,6 +454,9 @@ local function AddOverviewSuggestions(toMapID, isWorld, occupied, out)
     if under and not occupied[zoneID] then
       local zoneLike = entry.mapType == MAP_TYPE.Zone or entry.mapType == MAP_TYPE.Micro
       local town = zoneLike and NS.Model.PrimaryTown(zoneID) or nil
+      -- PrimaryTown gives a capital whatever its faction: the other side's is skipped here
+      -- while the faction filter is on.
+      if town and not NS.Model.UsableSettlement(town) then town = nil end
       -- Depth 1 zones, plus capitals that sit inside a zone (deeper in the tree).
       if town and type(town.name) == "string" and (entry.depth == 1 or town.city) then
         local cx, cy = NS.Maps.ZoneCenter(zoneID, toMapID)
@@ -1192,6 +1199,8 @@ function NS.MapView.Create(parent)
   end
 
   NS.Events:Register("DESTINATIONS_CHANGED", NS.MapView, function() NS.MapView:Refresh() end)
+  -- The faction filter decides which "?" discs exist (Settings).
+  NS.Events:Register("FACTION_FILTER_CHANGED", NS.MapView, function() NS.MapView:Refresh() end)
   NS.Events:Register("SELECT_DESTINATION", NS.MapView, function(key)
     selectedKey = key
     for k, pin in pairs(activePins) do

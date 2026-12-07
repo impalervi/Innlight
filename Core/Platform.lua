@@ -203,6 +203,21 @@ function NS.Platform.IsMage()
   return false
 end
 
+-- Cached once known: a character never changes faction mid-session. Not cached while the
+-- client still answers nil (very early in the load), so a later call can still learn it.
+local playerFaction = nil
+
+--- The player's faction, "Alliance" or "Horde", or nil while the client does not say
+--- (too early in the load, or a neutral character).
+function NS.Platform.Faction()
+  if playerFaction then return playerFaction end
+  if type(UnitFactionGroup) ~= "function" then return nil end
+  local ok, group = pcall(UnitFactionGroup, "player")
+  group = ok and NS.Platform.ReadString(group) or nil
+  if group == "Alliance" or group == "Horde" then playerFaction = group end
+  return playerFaction
+end
+
 --- How many Scrolls of Liminal Passage the player carries (0 when unknown).
 function NS.Platform.ScrollCount()
   if not C_Item or type(C_Item.GetItemCount) ~= "function" then return 0 end

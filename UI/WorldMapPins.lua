@@ -296,6 +296,8 @@ function M.SetAlpha(alpha)
 end
 
 NS.Events:Register("DESTINATIONS_CHANGED", M, M.Refresh)
+-- The faction filter decides which "?" discs exist (Settings).
+NS.Events:Register("FACTION_FILTER_CHANGED", M, function() M.Refresh() end)
 
 -- Register at login, or when Blizzard's world map loads after that.
 local loader = CreateFrame("Frame")

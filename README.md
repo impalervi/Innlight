@@ -55,7 +55,8 @@ Network** section shows every place where a network player is resting right now.
 
 Settings live behind the gear in the window: Liminal Network (sharing, friends & guild only, a
 confirmation before a mage joins your party), Travel (whisper template, tip text, leave the party
-after arriving), and Map (world-map discs and their opacity, minimap button).
+after arriving), and Map (world-map discs and their opacity, an option to hide the other
+faction's towns and capitals from the lists and maps, minimap button).
 
 ## Credits
 

@@ -121,10 +121,25 @@ end
 --     index nests it; it replaces the index's own entry for that map ("Stormwind City").
 -- entry = { kind, label, sort (lowercase label), zoneID, zoneName, townName }. A name is
 -- listed once per group (the shallowest map, a Zone before a Micro). Entries sorted by
--- label, case-insensitively, so a zone comes right before its towns. Cached once built.
-local placeTree = nil
+-- label, case-insensitively, so a zone comes right before its towns. Only places offered
+-- to the player (NS.Model.UsableSettlement): with db.hideOtherFaction on, the other
+-- faction's towns and capitals are left out, and so is a zone whose inns all belong to the
+-- other faction. Zones with no inn in the data stay listed (a whole-zone search still finds
+-- players there). Cached once built, for the faction it was built with (rebuilt once the
+-- faction becomes known) until NS.ListView.ResetPlaces drops it.
+local placeTree, placeTreeFaction = nil, nil
+
+--- Drops the cached place list; the dropdown and the suggestions rebuild it on next use.
+--- The faction filter (db.hideOtherFaction) decides which places it holds, so a change of
+--- that setting must come through here.
+function NS.ListView.ResetPlaces()
+  placeTree, placeTreeFaction = nil, nil
+end
+
 local function PlaceTree()
-  if placeTree and #placeTree > 0 then return placeTree end
+  local faction = NS.Platform.Faction()
+  if placeTree and #placeTree > 0 and placeTreeFaction == faction then return placeTree end
+  placeTreeFaction = faction
   local byID, types = ByID(), MapTypes()
   local groups, order = {}, {}
   local function Group(continentID)
@@ -149,23 +164,45 @@ local function PlaceTree()
     g.byName[entry.sort] = entry
   end
 
-  -- Settlements first: the capitals' maps and names, so the index does not list them again.
+  -- Settlements first: the capitals' maps and names, so the index does not list them again
+  -- (the other faction's capitals included: they are not listed at all), and the zones
+  -- whose every inn belongs to the other faction (`foreign`, by map id and by name).
   local capitalMap, capitalName, settled = {}, {}, {}
+  local foreignMap, foreignName, usableMap = {}, {}, {}
   for zoneKey, towns in pairs(NS.Settlements or {}) do
     local zoneID = NS.Maps and NS.Maps.ZoneID and NS.Maps.ZoneID(zoneKey)
     if zoneID and type(towns) == "table" then
       local zoneEntry = byID[zoneID]
       local zoneName = (zoneEntry and zoneEntry.name) or zoneKey
+      local usable, any = false, false
       for _, town in ipairs(towns) do
         if type(town) == "table" and type(town.name) == "string" and town.name ~= "" then
+          any = true
           if town.city then
             capitalMap[zoneID] = true
             capitalName[town.name:lower()] = true
           end
-          settled[#settled + 1] = { zoneID = zoneID, zoneName = zoneName, town = town }
+          if NS.Model.UsableSettlement(town) then
+            usable = true
+            settled[#settled + 1] = { zoneID = zoneID, zoneName = zoneName, town = town }
+          end
         end
       end
+      if any and not usable then
+        foreignMap[zoneID] = true
+        foreignName[zoneName:lower()] = true
+      elseif usable then
+        usableMap[zoneID] = true
+      end
     end
+  end
+  -- A map inside such a zone (a town's or a cave's micro map) goes with it, unless it has
+  -- usable inns of its own.
+  local function Foreign(mapID, name)
+    if foreignMap[mapID] or foreignName[name:lower()] then return true end
+    if usableMap[mapID] or not next(foreignMap) then return false end
+    local zoneID = NS.Maps.ZoneFromMap(mapID)
+    return zoneID ~= nil and foreignMap[zoneID] == true
   end
 
   for _, entry in pairs(byID) do
@@ -178,7 +215,8 @@ local function PlaceTree()
       local n, underWorld = ZoneDepth(entry, byID, types)
       depth = underWorld and n or nil
     end
-    if depth and depth <= 2 and not capitalMap[entry.mapID] and not capitalName[name:lower()] then
+    if depth and depth <= 2 and not capitalMap[entry.mapID] and not capitalName[name:lower()]
+        and not Foreign(entry.mapID, name) then
       local g = Group(entry.continent)
       local key = name:lower()
       local rank = depth * 2 + (entry.mapType == types.Zone and 0 or 1)
@@ -1053,6 +1091,13 @@ function NS.ListView.Create(parent, searchParent)
     .. "continent: it opens and is searched right away.")
 
   NS.Events:Register("DESTINATIONS_CHANGED", NS.ListView, RefreshIfShown)
+  -- The faction filter changed (Settings): the place list holds other places now. Open
+  -- suggestions were built from the old list, so they close; the next keystroke rebuilds them.
+  NS.Events:Register("FACTION_FILTER_CHANGED", NS.ListView, function()
+    NS.ListView.ResetPlaces()
+    ClosePopups()
+    RefreshIfShown()
+  end)
   -- A plan set from elsewhere names its place in an empty box (a pick has already written it).
   NS.Events:Register("SEARCH_CHANGED", NS.ListView, function()
     local plan = W.CurrentPlan()

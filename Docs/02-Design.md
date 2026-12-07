@@ -77,6 +77,9 @@ NS.DEFAULTS = {
   window = { x = nil, y = nil }, -- saved window position
   debug = false,             -- debug chatter (/inn debug)
   compact = false,           -- compact window (spec 5.5), /inn compact
+  worldMapSpots = true,      -- our discs on Blizzard's world map (spec 5.6)
+  worldMapSpotAlpha = 0.6,   -- their resting opacity
+  hideOtherFaction = false,  -- leave the other faction's inns out of lists and "?" discs
 }
 ```
 
@@ -742,6 +745,12 @@ template, a gold `GameFontNormal` "?" at alpha 0.8, no green dot, no glow/select
 key, never a Model destination). Built by `ComputeVisiblePins` as `dest.suggestion` entries:
 - Zone map: one on every settlement of the zone (`NS.SettlementsByZone`) without a pin of
   its own. None in a capital zone.
+- Faction: `NS.Model.OwnFaction(s)` is the pure test (no faction tag, the player's faction
+  unknown, or equal to it); `NS.Model.UsableSettlement(s)` is `OwnFaction(s) or not
+  db.hideOtherFaction`. Suggestion pins, the place list (dropdown and suggestions) and
+  `CapitalsInRegion` offer only usable settlements. `NS.Model.PrimaryTown(zoneID)` stays
+  faction-aware whatever the setting: the capital, else the first `OwnFaction` settlement,
+  else (setting off) the first settlement, else nil. Discs with players are never filtered.
 - Continent map: one at the centre of every zone under it (depth 1, Zone/Micro, plus
   capitals deeper in the tree) that has `NS.Model.PrimaryTown` and no aggregate pin.
 - World (Azeroth) map: the same, for the zones of every continent, placed with
@@ -875,8 +884,9 @@ gives way); the hint heads the list inset.
   carry an explicit strata from creation; levels kept), so the map never drops behind the
   window in full mode.
 - Redrawn on `DESTINATIONS_CHANGED` only while the world map is open; otherwise marked stale
-  and redrawn when it opens. Setting `worldMapSpots` (default off, "Show inn spots on the
-  world map") removes them at once when turned off; "Spot opacity" (`worldMapSpotAlpha`)
+  and redrawn when it opens, and on `FACTION_FILTER_CHANGED`. Setting `worldMapSpots`
+  (default on, "Show inn spots on the world map", or the button on the world map) removes
+  them at once when turned off; "Spot opacity" (`worldMapSpotAlpha`)
   re-applies the resting alpha to the discs on the open map at once
   (`NS.WorldMapPins.SetAlpha`, else a redraw).
 
@@ -951,6 +961,12 @@ has a tooltip unless noted.
      `UIPanelButtonTemplate` buttons around the box stand in. The whole row greys out and
      stops taking input while the spots are off.
    - "Show me on the map" (`db.showSelf`; no tooltip).
+   - "Hide the other faction's inns" (`db.hideOtherFaction`, default off, through
+     `NS.Model.SetHideOtherFaction`, which fires `FACTION_FILTER_CHANGED(on)`: the list drops
+     its cached place list (`NS.ListView.ResetPlaces`) and refreshes, our map and the world
+     map discs redraw). Tooltip: "The other faction's towns and capitals, and zones with no other inn, disappear from the
+     Zones list, the search suggestions and the "?" discs on both maps. Places where players
+     were found always stay."
    - "Show the Liminal Network list" (`db.showOnlineList`, default on): the list's Liminal
      Network section (5.1); when off the list only shows the current search. Tooltip:
      "Lists every place where a Liminal Network player is resting right now, even when you

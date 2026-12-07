@@ -29,7 +29,7 @@ NS.Settlements = {
     { name = "Auberdine", x = 0.370, y = 0.441, faction = "Alliance" }, -- Innkeeper Shaussiy (6737)
   },
   ["Darnassus"] = {
-    { name = "Darnassus", x = 0.674, y = 0.157, city = true, region = "Teldrassil" }, -- Innkeeper Saelienne (6735), Craftsmen's Terrace
+    { name = "Darnassus", x = 0.674, y = 0.157, city = true, faction = "Alliance", region = "Teldrassil" }, -- Innkeeper Saelienne (6735), Craftsmen's Terrace
   },
   ["Desolace"] = {
     { name = "Nijel's Point", x = 0.663, y = 0.066, faction = "Alliance" }, -- Innkeeper Lyshaerya (11103)
@@ -62,7 +62,7 @@ NS.Settlements = {
     { name = "Tarren Mill", x = 0.628, y = 0.190, faction = "Horde" }, -- Innkeeper Shay (2388)
   },
   ["Ironforge"] = {
-    { name = "Ironforge", x = 0.182, y = 0.515, city = true, region = "Dun Morogh" }, -- Innkeeper Firebrew (5111), The Commons
+    { name = "Ironforge", x = 0.182, y = 0.515, city = true, faction = "Alliance", region = "Dun Morogh" }, -- Innkeeper Firebrew (5111), The Commons
   },
   ["Loch Modan"] = {
     { name = "Thelsamar", x = 0.355, y = 0.484, faction = "Alliance" }, -- Innkeeper Hearthstove (6734)
@@ -75,7 +75,7 @@ NS.Settlements = {
     { name = "Bloodhoof Village", x = 0.459, y = 0.642, faction = "Horde" }, -- Innkeeper Kauth (6747)
   },
   ["Orgrimmar"] = {
-    { name = "Orgrimmar", x = 0.541, y = 0.684, city = true, region = "Durotar" }, -- Innkeeper Gryshka (6929), Valley of Strength
+    { name = "Orgrimmar", x = 0.541, y = 0.684, city = true, faction = "Horde", region = "Durotar" }, -- Innkeeper Gryshka (6929), Valley of Strength
   },
   ["Redridge Mountains"] = {
     { name = "Lakeshire", x = 0.219, y = 0.448, faction = "Alliance" }, -- Innkeeper Brianna (6727)
@@ -99,7 +99,7 @@ NS.Settlements = {
     { name = "Sun Rock Retreat", x = 0.475, y = 0.621, faction = "Horde" }, -- Innkeeper Jayka (7731)
   },
   ["Stormwind City"] = {
-    { name = "Stormwind", x = 0.604, y = 0.753, city = true, region = "Elwynn Forest" }, -- Innkeeper Allison (6740), Trade District
+    { name = "Stormwind", x = 0.604, y = 0.753, city = true, faction = "Alliance", region = "Elwynn Forest" }, -- Innkeeper Allison (6740), Trade District
   },
   ["Stranglethorn Vale"] = {
     { name = "Booty Bay", x = 0.270, y = 0.773 }, -- Innkeeper Skindle (6807)
@@ -127,13 +127,13 @@ NS.Settlements = {
     { name = "Freewind Post", x = 0.461, y = 0.515, faction = "Horde" }, -- Innkeeper Abeqwa (11116)
   },
   ["Thunder Bluff"] = {
-    { name = "Thunder Bluff", x = 0.458, y = 0.647, city = true, region = "Mulgore" }, -- Innkeeper Pala (6746), Lower Rise
+    { name = "Thunder Bluff", x = 0.458, y = 0.647, city = true, faction = "Horde", region = "Mulgore" }, -- Innkeeper Pala (6746), Lower Rise
   },
   ["Tirisfal Glades"] = {
     { name = "Brill", x = 0.617, y = 0.521, faction = "Horde" }, -- Innkeeper Renee (5688)
   },
   ["Undercity"] = {
-    { name = "Undercity", x = 0.677, y = 0.379, city = true, region = "Tirisfal Glades" }, -- Innkeeper Norman (6741), The Trade Quarter
+    { name = "Undercity", x = 0.677, y = 0.379, city = true, faction = "Horde", region = "Tirisfal Glades" }, -- Innkeeper Norman (6741), The Trade Quarter
   },
   ["Westfall"] = {
     { name = "Sentinel Hill", x = 0.529, y = 0.537, faction = "Alliance" }, -- Innkeeper Heather (8931)

@@ -240,17 +240,58 @@ local function ResolveDestination(host, zoneID, zoneName)
   return ZoneWideDestination(zoneID, zoneName)
 end
 
---- The town a quick search of `zoneID` should target: the capital for a capital zone,
---- else the first settlement without a faction tag or tagged with the player's faction.
---- Returns the settlement table or nil when the zone has no known inn.
+-- db.hideOtherFaction (Settings), read on every call: it can change at any time.
+local function HideOtherFaction()
+  local db = NS.db or NS.DEFAULTS
+  return db ~= nil and db.hideOtherFaction == true
+end
+
+--- True when settlement `s` (a Data/Settlements.lua entry) belongs to the player's side: it
+--- has no faction tag, the tag is the player's faction, or the player's faction is not known
+--- yet (nothing is judged on a guess). The pure test, whatever the settings say.
+function NS.Model.OwnFaction(s)
+  if type(s) ~= "table" then return false end
+  if not s.faction then return true end
+  local mine = NS.Platform.Faction()
+  return mine == nil or s.faction == mine
+end
+
+--- True when settlement `s` is offered to the player: always, unless db.hideOtherFaction is
+--- on, then only their own side's (NS.Model.OwnFaction). Only for places *offered* to the
+--- player (suggestion discs, the place list); a place where players were found is never
+--- filtered with it.
+function NS.Model.UsableSettlement(s)
+  if type(s) ~= "table" then return false end
+  return NS.Model.OwnFaction(s) or not HideOtherFaction()
+end
+
+--- Settings: hides (on) or shows again (off) the other faction's towns and capitals in the
+--- place list and the "?" discs. Fires FACTION_FILTER_CHANGED(on): the list drops its cached
+--- place list and both maps redraw on it.
+function NS.Model.SetHideOtherFaction(on)
+  on = on and true or false
+  if NS.db then NS.db.hideOtherFaction = on end
+  NS.Events:Fire("FACTION_FILTER_CHANGED", on)
+end
+
+--- The town a quick search of `zoneID` should target: the capital for a capital zone
+--- (whatever its faction: a capital zone is one destination, and callers ask this about
+--- discs that already have players on them), else the first settlement of the player's own
+--- side (NS.Model.OwnFaction), whatever db.hideOtherFaction says: a Horde player searching
+--- Hillsbrad must land on Tarren Mill, not Southshore. With only the other side's inns there,
+--- the first of them while the faction filter is off, else nil (the search then covers the
+--- whole zone). nil when the zone has no known inn.
 function NS.Model.PrimaryTown(zoneID)
   local list = SettlementsFor(zoneID)
   if not list or #list == 0 then return nil end
   for _, s in ipairs(list) do if s.city then return s end end
-  local mine = UnitFactionGroup and select(1, UnitFactionGroup("player")) or nil
+  -- Faction not known yet (early login): only an untagged inn is a safe pick, OwnFaction
+  -- would accept either side's then.
+  local mine = NS.Platform.Faction()
   for _, s in ipairs(list) do
-    if not s.faction or s.faction == mine then return s end
+    if (mine and NS.Model.OwnFaction(s)) or (not mine and not s.faction) then return s end
   end
+  if HideOtherFaction() then return nil end
   return list[1]
 end
 
@@ -682,8 +723,11 @@ function NS.Model.EnsureTown(zoneID, townName)
 end
 
 --- The settlements of a zone (any map id inside it works) as a new list of the data
---- entries { name, x, y, city }, in data order, or nil when the zone has none. A capital
---- zone has exactly its city. The entries are shared with the data table: read only.
+--- entries { name, x, y, city, faction }, in data order, or nil when the zone has none. A
+--- capital zone has exactly its city. The entries are shared with the data table: read only.
+--- Every faction's inns are listed: positions and names of places that already have
+--- players must always resolve. Callers that offer places to the player filter with
+--- NS.Model.UsableSettlement themselves.
 function NS.SettlementsByZone(zoneID)
   zoneID = tonumber(zoneID)
   if not zoneID then return nil end
@@ -758,9 +802,9 @@ end
 -- click at a time (RunStep from the click handler). A step counts as done while its
 -- /who result lasts (SCAN_TTL).
 
---- The capitals whose surrounding zone (`region` in Data/Settlements.lua) is `zoneID`, as
---- a new list of { zoneID = the capital's own zone id, name = the city's name }, sorted by
---- name. Empty when there is none.
+--- The capitals offered to the player (NS.Model.UsableSettlement) whose surrounding zone
+--- (`region` in Data/Settlements.lua) is `zoneID`, as a new list of { zoneID = the
+--- capital's own zone id, name = the city's name }, sorted by name. Empty when there is none.
 function NS.Model.CapitalsInRegion(zoneID)
   local list = {}
   zoneID = tonumber(zoneID)
@@ -770,7 +814,7 @@ function NS.Model.CapitalsInRegion(zoneID)
   if up then ids[up] = true end
   for capitalZone, towns in pairs(NS.Settlements or {}) do
     for _, s in ipairs(towns) do
-      if s.city and type(s.region) == "string" then
+      if s.city and type(s.region) == "string" and NS.Model.UsableSettlement(s) then
         local regionID = NS.Maps.ZoneID(s.region)
         local capitalID = regionID and ids[regionID] and NS.Maps.ZoneID(capitalZone)
         if capitalID then list[#list + 1] = { zoneID = capitalID, name = s.name } end
