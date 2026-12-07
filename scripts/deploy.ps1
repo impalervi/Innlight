@@ -3,7 +3,18 @@ param(
     [string]$ConfigPath = (Join-Path (Join-Path $PSScriptRoot '..') 'deploy.config.json')
 )
 
+<#
+.SYNOPSIS
+    Mirrors the shipped files into the game's Interface\AddOns\Innlight folder.
+
+.DESCRIPTION
+    Copies exactly the files scripts\manifest.ps1 lists (what the release zip holds) and
+    removes anything else from the mirror, so the installed folder always equals the
+    package. Reads wowDir (and optionally addonRelativePath) from deploy.config.json.
+#>
+
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'manifest.ps1')
 
 function Read-DeployConfig {
     param([string]$Path)
@@ -18,21 +29,6 @@ function Read-DeployConfig {
     }
 
     return ($raw | ConvertFrom-Json)
-}
-
-function Sync-Directory {
-    param(
-        [string]$SourceDir,
-        [string]$DestinationDir
-    )
-
-    New-Item -ItemType Directory -Path $DestinationDir -Force | Out-Null
-
-    robocopy $SourceDir $DestinationDir /E /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
-    $code = $LASTEXITCODE
-    if ($code -ge 8) {
-        throw "Directory sync failed for '$SourceDir' -> '$DestinationDir' (robocopy exit code $code)."
-    }
 }
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -51,43 +47,39 @@ if ([string]::IsNullOrWhiteSpace($addonRelativePath)) {
     $addonRelativePath = 'Interface\AddOns\Innlight'
 }
 
-$includePaths = @($config.include)
-if ($includePaths.Count -eq 0) {
-    $includePaths = @(
-        'Innlight.toc',
-        'Core',
-        'Data',
-        'UI',
-        'Libs',
-        'Media'
-    )
-}
-
 $destinationRoot = Join-Path $WowDir $addonRelativePath
 New-Item -ItemType Directory -Path $destinationRoot -Force | Out-Null
+$destinationRoot = (Resolve-Path -LiteralPath $destinationRoot).Path
 
 Write-Host "Deploying Innlight to: $destinationRoot"
 
-foreach ($relativePath in $includePaths) {
-    $sourcePath = Join-Path $repoRoot $relativePath
-    if (-not (Test-Path -LiteralPath $sourcePath)) {
-        throw "Configured path '$relativePath' does not exist in repo."
+$shipped = Get-ShippedFiles -RepoRoot $repoRoot
+$want = @{}
+foreach ($rel in $shipped) {
+    $want[$rel.ToLowerInvariant()] = $true
+    $source = Join-Path $repoRoot $rel
+    $destination = Join-Path $destinationRoot $rel
+    $destinationDir = Split-Path -Path $destination -Parent
+    if (-not (Test-Path -LiteralPath $destinationDir)) {
+        New-Item -ItemType Directory -Path $destinationDir -Force | Out-Null
     }
-
-    $destinationPath = Join-Path $destinationRoot $relativePath
-
-    if (Test-Path -LiteralPath $sourcePath -PathType Container) {
-        Sync-Directory -SourceDir $sourcePath -DestinationDir $destinationPath
-    }
-    else {
-        $destinationDir = Split-Path -Path $destinationPath -Parent
-        if (-not [string]::IsNullOrWhiteSpace($destinationDir)) {
-            New-Item -ItemType Directory -Path $destinationDir -Force | Out-Null
-        }
-        Copy-Item -LiteralPath $sourcePath -Destination $destinationPath -Force
-    }
-
-    Write-Host "  copied: $relativePath"
+    Copy-Item -LiteralPath $source -Destination $destination -Force
 }
+Write-Host ("  copied {0} files" -f $shipped.Count)
 
-Write-Host 'Innlight deployment complete.'
+# Full sweep: whatever the manifest does not list leaves the mirror.
+$removed = 0
+Get-ChildItem -LiteralPath $destinationRoot -Recurse -File -Force | ForEach-Object {
+    $rel = $_.FullName.Substring($destinationRoot.Length).TrimStart('\')
+    if (-not $want.ContainsKey($rel.ToLowerInvariant())) {
+        Remove-Item -LiteralPath $_.FullName -Force
+        Write-Host "  removed: $rel"
+        $removed++
+    }
+}
+Get-ChildItem -LiteralPath $destinationRoot -Recurse -Directory -Force |
+    Sort-Object { $_.FullName.Length } -Descending |
+    Where-Object { -not (Get-ChildItem -LiteralPath $_.FullName -Force | Select-Object -First 1) } |
+    ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
+
+Write-Host ("Innlight deployment complete ({0} files, {1} stale removed)." -f $shipped.Count, $removed)

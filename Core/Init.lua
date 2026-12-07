@@ -5,7 +5,7 @@ NS.ADDON_AUTHOR = "ImpalerV"
 NS.ADDON_CHARACTER = "Marvi Sparkweaver"
 NS.ADDON_CREDITS = {
   "LibSharedScrollsNetwork-3.0 by exeDavid (MIT): the shared Liminal Network",
-  "Map reveal data from OpenMap (MIT, see LICENSES/OpenMap-MIT.txt); map art is Blizzard's",
+  "Map reveal data from OpenMap (MIT, notice at the top of Data/Reveal.lua); map art is Blizzard's",
 }
 NS.SCROLL_ITEM = 213548
 

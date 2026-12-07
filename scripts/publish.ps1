@@ -8,8 +8,9 @@
     2. Checks Changelogs\v<version>.txt exists and is filled in (no TODO left from
        the bump-version template).
     3. Runs luacheck (..\HearthAndSeek\Tools\bin\luacheck.exe); stops on errors.
-    4. Stages the shipped files under a top-level Innlight\ folder, checks every
-       file the TOC loads is present, and zips them with forward-slash entry names.
+    4. Stages the files scripts\manifest.ps1 lists (the TOC, what it loads, the
+       textures they name, the libraries' licence notices) under a top-level Innlight\
+       folder, reports what was left out, and zips them with forward-slash entry names.
     5. With -Deploy, runs scripts\deploy.ps1 afterwards.
 
 .EXAMPLE
@@ -21,29 +22,13 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'manifest.ps1')
 
 $AddonName = 'Innlight'
 $RepoRoot  = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $TocPath   = Join-Path $RepoRoot "$AddonName.toc"
 $InitPath  = Join-Path $RepoRoot 'Core\Init.lua'
 $Luacheck  = Join-Path $RepoRoot '..\HearthAndSeek\Tools\bin\luacheck.exe'
-
-# What ships. This is an allowlist: anything not named here (Art, Docs, scripts,
-# dist, Tests, .git*, .luacheckrc, CLAUDE.md, deploy.config*.json) stays out.
-$ShippedPaths = @(
-    "$AddonName.toc",
-    'Core',
-    'Data',
-    'UI',
-    'Libs',
-    'Media',
-    'LICENSE',
-    'LICENSES',
-    'README.md'
-)
-
-# Stray files that must never ship even inside an allowed folder.
-$JunkFileNames = @('.DS_Store', 'Thumbs.db', 'desktop.ini')
 
 function Get-TocVersion {
     param([string]$Path)
@@ -126,16 +111,22 @@ $zipPath      = Join-Path $distDir "$AddonName-$version.zip"
 
 try {
     New-Item -ItemType Directory -Path $stagingAddon -Force | Out-Null
-    foreach ($rel in $ShippedPaths) {
-        $src = Join-Path $RepoRoot $rel
-        if (-not (Test-Path -LiteralPath $src)) {
-            throw "Shipped path '$rel' does not exist in the repo."
-        }
-        Copy-Item -LiteralPath $src -Destination (Join-Path $stagingAddon $rel) -Recurse -Force
+    # Only what the client needs ships: the manifest is derived from the TOC, so a file
+    # the TOC loads can never be missing, and nothing outside the load list gets in.
+    $shipped = Get-ShippedFiles -RepoRoot $RepoRoot -AddonName $AddonName
+    foreach ($rel in $shipped) {
+        $dst = Join-Path $stagingAddon $rel
+        $dstDir = Split-Path -Path $dst -Parent
+        if (-not (Test-Path -LiteralPath $dstDir)) { New-Item -ItemType Directory -Path $dstDir -Force | Out-Null }
+        Copy-Item -LiteralPath (Join-Path $RepoRoot $rel) -Destination $dst -Force
+    }
+    $leftOut = @(Get-UnshippedRepoFiles -RepoRoot $RepoRoot -Shipped $shipped)
+    if ($leftOut.Count -gt 0) {
+        Write-Host 'Left out (not loaded by the TOC, not referenced):'
+        $leftOut | ForEach-Object { Write-Host "  $_" }
     }
 
-    # Every file the TOC loads must be in the package (catches a new folder that
-    # was added to the TOC but not to $ShippedPaths).
+    # Belt and braces: every file the TOC loads is staged.
     $missing = @(Get-TocFiles -Path $TocPath | Where-Object {
         -not (Test-Path -LiteralPath (Join-Path $stagingAddon $_))
     })
@@ -153,9 +144,7 @@ try {
     Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
 
-    $files = Get-ChildItem -LiteralPath $stagingAddon -Recurse -File -Force |
-        Where-Object { $JunkFileNames -notcontains $_.Name -and -not $_.Name.StartsWith('.git') } |
-        Sort-Object FullName
+    $files = Get-ChildItem -LiteralPath $stagingAddon -Recurse -File -Force | Sort-Object FullName
 
     $zip = [System.IO.Compression.ZipFile]::Open($zipPath, [System.IO.Compression.ZipArchiveMode]::Create)
     try {

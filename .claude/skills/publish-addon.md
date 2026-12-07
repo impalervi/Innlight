@@ -48,8 +48,10 @@ Fixes
   `## Interface:` of other Forever-only addons under
   `D:\Games\World of Warcraft\_forever_\Interface\AddOns\`. An outdated Interface marks the
   addon "Out of date" for players: release blocker.
-- A changed TOC load list must still match the shipped folders in `scripts/publish.ps1`
-  (`$ShippedPaths`) and `scripts/deploy.ps1`; publish fails if the TOC loads an unpackaged file.
+- The zip and the dev mirror are derived from the TOC by `scripts/manifest.ps1`: the TOC,
+  every file it (and its XML files) loads, the textures the TOC/Lua name under `Media\`, and
+  each bundled library's own LICENSE notice. Nothing else ships. A new texture ships only once
+  the TOC or a Lua file references it; publish prints what it left out.
 
 ## 3. Lint
 
@@ -61,13 +63,16 @@ Fixes
 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/publish.ps1`
 
 Checks version sync and the changelog (no `TODO` left), runs luacheck, and writes
-`dist/Innlight-<version>.zip` with a top-level `Innlight/` folder holding `Innlight.toc`,
-`Core/`, `Data/`, `UI/`, `Libs/`, `Media/`, `LICENSE`, `LICENSES/`, `README.md`.
-List the zip and confirm `Art/`, `Docs/`, `scripts/`, `CLAUDE.md` are absent. Report path and size.
+`dist/Innlight-<version>.zip` with a top-level `Innlight/` folder holding only the game files
+(`Innlight.toc`, `Core/`, `Data/`, `UI/`, `Libs/` incl. LibSharedScrollsNetwork's LICENSE,
+the referenced `Media/*.tga`). README, our LICENSE, `LICENSES/`, `Art/`, `Docs/`, `scripts/`,
+library docs and spare textures never ship; the OpenMap MIT notice travels inside
+`Data/Reveal.lua`. List the zip, check the "Left out" lines publish printed, report path and size.
 
 ## 5. Deploy
 
-Routine: `scripts/publish.ps1 -Deploy` (full-sweep `scripts/deploy.ps1` into `_forever_`).
+Routine: `scripts/publish.ps1 -Deploy` (`scripts/deploy.ps1` copies the manifest files into
+`_forever_` and removes anything else from the installed folder, so mirror = zip).
 To test the exact package instead (the release rehearsal, done before every upload):
 `scripts/install-zip.ps1` removes the installed `Innlight` folder and extracts the newest
 `dist/Innlight-*.zip` into `Interface\AddOns`, then lists what landed. SavedVariables live

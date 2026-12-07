@@ -1,12 +1,4 @@
 {
   "wowDir": "D:\\Games\\World of Warcraft\\_forever_",
-  "addonRelativePath": "Interface\\AddOns\\Innlight",
-  "include": [
-    "Innlight.toc",
-    "Core",
-    "Data",
-    "UI",
-    "Libs",
-    "Media"
-  ]
+  "addonRelativePath": "Interface\\AddOns\\Innlight"
 }
