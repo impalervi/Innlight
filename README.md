@@ -34,15 +34,6 @@ inn or in a city. Innlight puts that on the map:
 - **Compact mode**, a **minimap button**, optional inn discs on Blizzard's world map, and a
   small notification when a visitor is on the way to you.
 
-## Installing
-
-Innlight runs on **WoW Forever** only.
-
-- **CurseForge:** install it with the CurseForge app, or download the zip from the project page.
-- **Manual:** download `Innlight-<version>.zip` from the [releases](https://github.com/impalervi/Innlight/releases),
-  extract it, and copy the `Innlight` folder into `World of Warcraft\_forever_\Interface\AddOns\`
-  so that the path ends in `Interface\AddOns\Innlight\Innlight.toc`. Restart the game.
-
 ## Using it
 
 Open the window with `/inn` or the minimap button (left-click opens, right-click switches to the
