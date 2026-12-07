@@ -22,12 +22,15 @@ NS.DEFAULTS = {
   showSelf = true,           -- show own position on the map
   showOnlineList = true,     -- list the Liminal Network section (network players in unsearched places)
   window = { x = nil, y = nil }, -- saved window position
-  worldMapSpots = false,     -- our inn discs on Blizzard's world map (UI/WorldMapPins.lua); opt-in
+  worldMapSpots = true,      -- our inn discs on Blizzard's world map (UI/WorldMapPins.lua); on by default
   worldMapSpotAlpha = 0.6,   -- their resting opacity (0.2 .. 1, 5% steps in Settings); 1 on hover
   debug = false,             -- bootstrap chatter and the auto diagnostic dump
   compact = false,           -- compact window: no map, search + list + detail with a map preview
   leavePartyAfterTrip = false, -- leave the group on arrival when it was joined only for the trip
   minimap = { hide = false },  -- LibDBIcon button state (hide, minimapPos, lock); UI/MinimapButton.lua
+  -- Leave the other faction's towns and capitals out of the place lists and the "?" discs
+  -- (NS.Model.UsableSettlement). Off by default, so no place a player looks for goes missing.
+  hideOtherFaction = false,
 }
 
 -- Earlier default whispers: a saved template still equal to one of them follows the new

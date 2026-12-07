@@ -223,8 +223,9 @@ function NS.Settings.Create(parent)
         end
         RefreshOpacity()
       end,
-      tip = "Our discs on the game's own world map, slightly see-through until you point at them. "
-        .. "Click one to open the compact window on that place and search it." },
+      tip = "Our discs on the game's own world map (on by default), slightly see-through until "
+        .. "you point at them. Click one to open the compact window on that place and search it. "
+        .. "The button in the map's corner turns them on and off too." },
     -- "Spot opacity" over a slider and a "80 %" number box (W.SliderWithInput), applied to
     -- the open world map as it moves; greyed out while the spots are off.
     { kind = "slider", indent = INDENT, opts = {

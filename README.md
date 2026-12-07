@@ -31,8 +31,9 @@ inn or in a city. Innlight puts that on the map:
   Teleport targets your host and uses the scroll; the summon is accepted only for that host.
   Party members are highlighted, and a trip banner follows you until you arrive.
 - **Whisper template** with `{name}`, `{town}`, `{zone}` and `{tip}` placeholders and a live preview.
-- **Compact mode**, a **minimap button**, optional inn discs on Blizzard's world map, and a
-  small notification when a visitor is on the way to you.
+- **Compact mode**, a **minimap button**, inn discs on Blizzard's world map (on by default, with
+  a toggle button in the map's corner), and a small notification when a visitor is on the way to
+  you.
 
 ## Using it
 

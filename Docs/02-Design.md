@@ -932,13 +932,13 @@ has a tooltip unless noted.
      trimmed text, empty when the box is empty. No gold amount.
    - "Leave the party after I arrive" (`db.leavePartyAfterTrip`).
 3. **Map**
-   - "Show inn spots on the world map" (`db.worldMapSpots`, default off; 5.6), followed,
+   - "Show inn spots on the world map" (`db.worldMapSpots`, default on; 5.6), followed,
      indented 16 px, by "Spot opacity" (`W.SliderWithInput`): the label above a slider
      (`MinimalSliderWithSteppersTemplate` through its `Init(value, min, max, steps,
      formatters)` API and `OnValueChanged` callback, else `UISliderTemplate`, each created
      in pcall; obey-step-on-drag) with a numeric `InputBoxTemplate` box (44 px) and "%" to
      its right; the slider takes the width the box leaves (`row:SetLayoutWidth`).
-     `db.worldMapSpotAlpha`, 20% .. 100% in 5% steps, default 80%, applied to the discs on
+     `db.worldMapSpotAlpha`, 20% .. 100% in 5% steps, default 60%, applied to the discs on
      the open world map (`NS.WorldMapPins.SetAlpha`). Dragging updates the box at once and
      applies at most once per 0.1 s, then the final value on mouse-up; a typed number is
      clamped to 20..100 and rounded to 5 on Enter or when the box loses focus (Escape
