@@ -1,6 +1,6 @@
 local ADDON, NS = ...
 
-NS.ADDON_VERSION = "0.1.0"
+NS.ADDON_VERSION = "1.0.0"
 NS.ADDON_AUTHOR = "ImpalerV"
 NS.ADDON_CHARACTER = "Marvi Sparkweaver"
 NS.ADDON_CREDITS = {

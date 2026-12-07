@@ -1,4 +1,4 @@
-v0.1.0
+v1.0.0
 
 New Features
 - A map of lit inns — /inn opens a window with the game's own world map on the left and a quest-log style list on the right. Every known inn shows a disc; inns where someone you can travel to is resting light up with a lantern (full colour for Liminal Network players, grey for players found by a search).

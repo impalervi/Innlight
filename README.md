@@ -6,7 +6,7 @@ Innlight is built on **LibSharedScrollsNetwork-3.0**, so it shares hosts with ev
 
 ## Status
 
-v0.1 prototype
+v1.0.0, first public release
 
 ## Installing
 

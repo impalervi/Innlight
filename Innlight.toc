@@ -2,7 +2,7 @@
 ## Title: Innlight
 ## Notes: A map of every inn where a mage can be reached with the Scroll of Liminal Passage, live from the Liminal Network; type /inn to open it.
 ## Author: ImpalerV (Marvi Sparkweaver)
-## Version: 0.1.0
+## Version: 1.0.0
 ## SavedVariables: InnlightDB
 # Our own shipped art (Media/icon.tga). Never point this at a client path: a texture path
 # whose data is missing can crash the Forever client.
