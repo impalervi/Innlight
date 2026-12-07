@@ -68,9 +68,11 @@ List the zip and confirm `Art/`, `Docs/`, `scripts/`, `CLAUDE.md` are absent. Re
 ## 5. Deploy
 
 Routine: `scripts/publish.ps1 -Deploy` (full-sweep `scripts/deploy.ps1` into `_forever_`).
-To test the exact package instead, ask the user first, then replace
-`D:\Games\World of Warcraft\_forever_\Interface\AddOns\Innlight` with the zip's `Innlight/`
-folder (SavedVariables live under `WTF\` and are not touched).
+To test the exact package instead (the release rehearsal, done before every upload):
+`scripts/install-zip.ps1` removes the installed `Innlight` folder and extracts the newest
+`dist/Innlight-*.zip` into `Interface\AddOns`, then lists what landed. SavedVariables live
+under `WTF\` and are not touched. The user then restarts the client (new textures need a
+full start) and runs `Docs/03-Testing.md`.
 
 ## 6. In-game smoke test
 
