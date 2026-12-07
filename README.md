@@ -17,6 +17,7 @@ v0.1 prototype
 - `/inn share on|off` — Share where you rest so mages can teleport to you
 - `/inn scan <zone or town>` — Search that zone or town for players (one /who)
 - `/inn compact` — Switch between the compact and the full window
+- `/inn minimap` — Show or hide the minimap button
 - `/inn debug` — Toggle debug chatter
 - `/inn mapdebug` — Print map canvas internals
 - `/inn probe [mapID] [fileID]` — List file ids a map would load, flag a match
@@ -40,6 +41,9 @@ Or on macOS/Linux:
 ## Credits
 
 - **LibSharedScrollsNetwork-3.0** by exeDavid (MIT)
+- **CallbackHandler-1.0** (Ace3 project), **LibDataBroker-1.1** (tekkub) and **LibDBIcon-1.0**
+  (funkehdude): bundled unmodified for the minimap button; each is distributed under its own
+  upstream terms (see the libraries' project pages on CurseForge / WowAce).
 - Map reveal data from **OpenMap** (MIT, see LICENSES/OpenMap-MIT.txt); map art is Blizzard's
 
 ## License

@@ -71,6 +71,12 @@
         </Texture>
       </Layer>
       <Layer level="OVERLAY" textureSubLevel="3">
+        <Texture parentKey="Emblem" hidden="true">
+          <Size x="28" y="28"/>
+          <Anchors>
+            <Anchor point="CENTER" x="1.5" y="0.5"/>
+          </Anchors>
+        </Texture>
         <Texture parentKey="Network" file="Interface\FriendsFrame\StatusIcon-Online" hidden="true">
           <Size x="14" y="14"/>
           <Anchors>

@@ -3,22 +3,38 @@ local ADDON, NS = ...
 -- Settings pane: replaces the sidebar contents (spec 6). Saves to NS.db on change. The title
 -- and Back button stay put; the controls sit in a scroll area filling the pane between them
 -- and the About block, so the compact window's shorter sidebar scrolls instead of cutting the
--- tip controls off. The About block (a faint rule, name and version, author; the credits in
--- the author line's tooltip) is pinned to the pane's bottom in both window sizes. The
--- content's width is set here from the pane's own width on every layout, so it never
--- depends on the scroll frame having been sized while hidden (the compact window's first
--- open of the pane showed nothing).
+-- tip controls off. The controls are a declarative list of rows (section headers with their
+-- rules, checkboxes, the opacity slider, the whisper box, grey text lines, the tip box) laid
+-- out top to bottom by one pass that measures each row at the current width, so the spacing
+-- is computed, never tuned per row. The About block (a faint rule, name and version, author;
+-- the credits in the author line's tooltip) is pinned to the pane's bottom in both window
+-- sizes. The content's width is set here from the pane's own width on every layout, so it
+-- never depends on the scroll frame having been sized while hidden (the compact window's
+-- first open of the pane showed nothing).
 NS.Settings = NS.Settings or {}
 
 local W = NS.Widgets
 
-local ROW = 26
-local WRAP_W = 256   -- checkbox labels wrap at this width (the 300 px pane less box and margins)
-local TOP = 36       -- the scroll area starts under the title
-local PAD = 4        -- the scroll area's inset from the pane
-local TIP_TOP_H = 64  -- the tip block above its hint: the legend, "Tip text" and the box
-local TIP_INSET = 6  -- px between the tip box's text and its right border
-local ABOUT_H = 46   -- the pinned About block, its rule included
+local AREA_TOP = 36       -- the scroll area starts under the title
+local AREA_PAD = 4        -- the scroll area's inset from the pane
+local PAD = 10            -- content margin left and right, and the room under a section's rule
+local TOP_PAD = 6         -- above the first section
+local BOTTOM_PAD = 10     -- under the last row
+local ROW_GAP = 6         -- between the rows of a section
+local SECTION_GAP = 14    -- between sections
+local RULE_GAP = 4        -- a section header's text to its rule
+local CHECK = 24          -- UICheckButtonTemplate frame size
+local BOX_ART = 3         -- the template draws its box about 3 px inside that frame
+local LABEL_GAP = 4       -- the drawn box to its label
+local LABEL_DROP = 5      -- a label's first line sits centred on the box
+local INDENT = 16         -- a dependent control under its checkbox
+local CHECK_X = PAD - BOX_ART  -- the drawn box lines up with the section header
+local WHISPER_LINES = 3   -- the template box shows at least this many lines
+local WHISPER_INSET_X, WHISPER_INSET_Y = 8, 7
+local INPUT_H = 20
+local INPUT_ART = 5       -- InputBoxTemplate draws its border 5 px left of the box
+local TIP_INSET = 6       -- px between the tip box's text and its right border
+local ABOUT_H = 46        -- the pinned About block, its rule included
 local ABOUT_ALPHA = 0.7
 local MAGE_TEAL = "|cff69ccf0"
 local DEFAULT_TIP = "I'll tip you on arrival!"
@@ -50,11 +66,17 @@ local function TipText()
   return text
 end
 
-local function SectionLabel(parent, text, x, y)
-  local fs = W.Text(parent, "GameFontNormal")
-  fs:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
-  fs:SetText(text)
-  return fs
+-- A FontString's measured height, else `fallback` while the font cannot be measured yet.
+local function TextHeight(fs, fallback)
+  local h = fs:GetStringHeight() or 0
+  if h <= 0 then return fallback end
+  return math.ceil(h)
+end
+
+-- Re-anchors `region` by its top-left corner at (x, y) in `parent`.
+local function PlaceAt(region, parent, x, y)
+  region:ClearAllPoints()
+  region:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
 end
 
 --- Builds the settings pane inside `parent` (an InsetFrameTemplate box).
@@ -63,7 +85,7 @@ function NS.Settings.Create(parent)
   frame:SetAllPoints(parent)
 
   local title = W.Text(frame, "GameFontNormalLarge")
-  title:SetPoint("TOPLEFT", frame, "TOPLEFT", 12, -12)
+  title:SetPoint("TOPLEFT", frame, "TOPLEFT", AREA_PAD + PAD, -12)
   title:SetText("Settings")
 
   local backBtn = W.Button(frame, "Back", 70, 22)
@@ -84,22 +106,22 @@ function NS.Settings.Create(parent)
 
   local function PlaceArea()
     area:ClearAllPoints()
-    area:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD, -TOP)
-    area:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -(PAD + BarSpace()), PAD + ABOUT_H)
+    area:SetPoint("TOPLEFT", frame, "TOPLEFT", AREA_PAD, -AREA_TOP)
+    area:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -(AREA_PAD + BarSpace()), AREA_PAD + ABOUT_H)
   end
 
   -- The pane's height between the title and the About block, from the pane itself (the
   -- scroll frame may not have been sized yet while hidden).
   local function AreaHeight()
     local h = area:GetHeight() or 0
-    if h <= 1 then h = (frame:GetHeight() or 0) - TOP - PAD - ABOUT_H end
+    if h <= 1 then h = (frame:GetHeight() or 0) - AREA_TOP - AREA_PAD - ABOUT_H end
     return h
   end
 
   -- The content's width: the scroll frame's, else the pane's less the margins and the bar.
   local function ContentWidth()
     local w = area:GetWidth() or 0
-    if w <= 1 then w = (frame:GetWidth() or 0) - PAD - PAD - BarSpace() end
+    if w <= 1 then w = (frame:GetWidth() or 0) - AREA_PAD - AREA_PAD - BarSpace() end
     return w
   end
 
@@ -114,40 +136,7 @@ function NS.Settings.Create(parent)
   area:HookScript("OnSizeChanged", FitBar)
   PlaceArea()
 
-  -- Checkboxes ----------------------------------------------------------------------------
-  local checks = {}
-  local y = -4
-  -- A label too long for one line wraps onto two and the row grows to fit; `long` says so
-  -- in case the font cannot be measured yet. `note`, if given, is a grey line under the label
-  -- (wrapping at the label's width, the pane's less the box) and the row grows to fit it too.
-  local function CheckRow(label, get, set, tip, long, note)
-    local cb = W.Check(content, label, WRAP_W)
-    local labelH = cb.label:GetStringHeight() or 0
-    local wrapped = (labelH > 0 and labelH > 18) or (labelH <= 0 and long) or false
-    local top = y - (wrapped and 4 or 0)
-    cb:SetPoint("TOPLEFT", content, "TOPLEFT", 4, top)
-    cb.get = get
-    cb:SetValue(get())
-    cb.OnValueChanged = set
-    if tip then W.Tooltip(cb, label, tip) end
-    checks[#checks + 1] = cb
-    y = y - ROW - (wrapped and 10 or 0)
-    if note then
-      local fs = W.Text(content, "GameFontDisableSmall")
-      fs:SetWidth(WRAP_W)
-      fs:SetWordWrap(true)
-      fs:SetPoint("TOPLEFT", cb.label, "BOTTOMLEFT", 0, -2)
-      fs:SetText(note)
-      local noteH = fs:GetStringHeight() or 0
-      if noteH <= 0 then noteH = 24 end
-      if labelH <= 0 then labelH = wrapped and 26 or 13 end
-      -- The label is centred on the 24 px box; the note hangs under its last line.
-      y = math.min(y, math.floor(top - 12 - labelH / 2 - 2 - noteH - 8))
-      cb.note = fs
-    end
-    return cb
-  end
-
+  -- Network calls -------------------------------------------------------------------------
   -- Pushes the saved sharing settings to the network (Core's ApplySettings when it has one).
   local function ApplyNetwork()
     local net = NS.Network
@@ -169,58 +158,76 @@ function NS.Settings.Create(parent)
     end
   end
 
-  CheckRow("Show me as available on the Liminal Network",
-    function() return DB().shareLocation end, function(on)
-      DB().shareLocation = on
-      ApplyShare(on)
-    end, "While you rest at an inn or in a city, other Liminal Network players see you on their "
-      .. "map and a mage can request passage to you. Turn it off to stay off the list.")
+  -- "Spot opacity": the discs' resting opacity, 20% to 100% in 5% steps.
+  local OPACITY_MIN, OPACITY_MAX, OPACITY_STEP = 20, 100, 5
+  local function Percent()
+    local a = tonumber(DB().worldMapSpotAlpha) or tonumber(NS.DEFAULTS.worldMapSpotAlpha) or 0.6
+    local pct = math.floor(a * 100 / OPACITY_STEP + 0.5) * OPACITY_STEP
+    return math.max(OPACITY_MIN, math.min(OPACITY_MAX, pct))
+  end
+  local RefreshOpacity = function() end -- the slider row's, once built
 
-  CheckRow("Friends & guild only", function() return DB().friendsOnly end, function(on)
-    DB().friendsOnly = on
-    ApplyNetwork()
-  end, "Only friends and guildmates see your listing.")
+  -- The rows, top to bottom ---------------------------------------------------------------
+  -- kind "section" (text), "check" (label, get, set, tip), "slider" (opts, indent),
+  -- "whisper" (the template box), "text" (a grey wrapping line: id, text), "tip" (label).
+  local ROWS = {
+    { kind = "section", text = "Liminal Network" },
+    { kind = "check", label = "Show me as available on the Liminal Network",
+      get = function() return DB().shareLocation end,
+      set = function(on)
+        DB().shareLocation = on
+        ApplyShare(on)
+      end,
+      tip = "While you rest at an inn or in a city, other Liminal Network players see you on their "
+        .. "map and a mage can request passage to you. Turn it off to stay off the list." },
+    { kind = "check", label = "Friends & guild only",
+      get = function() return DB().friendsOnly end,
+      set = function(on)
+        DB().friendsOnly = on
+        ApplyNetwork()
+      end,
+      tip = "Only friends and guildmates see your listing." },
+    { kind = "check", label = "Ask me before a network mage joins my party",
+      get = function() return DB().confirmVisitors end,
+      set = function(on)
+        DB().confirmVisitors = on
+        ApplyNetwork()
+      end,
+      tip = "When off, a mage who requests passage is invited to your party automatically. "
+        .. "When on, you get a popup first." },
 
-  CheckRow("Ask me before a network mage joins my party", function() return DB().confirmVisitors end,
-    function(on)
-      DB().confirmVisitors = on
-      ApplyNetwork()
-    end, "When off, a mage who requests passage is invited to your party automatically. "
-      .. "When on, you get a popup first.", true)
+    { kind = "section", text = "Travel" },
+    { kind = "whisper" },
+    -- "Preview: Hi Jaina! Could you ... Goldshire ...? I'll tip you on arrival!" (wraps).
+    { kind = "text", id = "preview" },
+    { kind = "text", id = "legend", text = "Placeholders: {name}  {town}  {zone}  {tip}" },
+    { kind = "tip", label = "Tip text" },
+    { kind = "text", id = "tipHint", text = "Inserted where your whisper template says {tip}. "
+      .. "Leave it empty for no tip text, or remove the {tip} marker." },
+    { kind = "check", label = "Leave the party after I arrive",
+      get = function() return DB().leavePartyAfterTrip end,
+      set = function(on)
+        DB().leavePartyAfterTrip = on
+      end,
+      tip = "Once the Scroll of Liminal Passage has brought you to a host, Innlight leaves their "
+        .. "party for you." },
 
-  CheckRow("Leave the party after I arrive", function() return DB().leavePartyAfterTrip end, function(on)
-    DB().leavePartyAfterTrip = on
-  end, "Once the Scroll of Liminal Passage has brought you to a host, Innlight leaves their "
-    .. "party for you.")
-
-  CheckRow("Show me on the map", function() return DB().showSelf end, function(on)
-    DB().showSelf = on
-    if NS.MapView and NS.MapView.Refresh then NS.MapView:Refresh() end
-  end)
-
-  local RefreshOpacity -- the opacity stepper below, which follows this checkbox
-  CheckRow("Show inn spots on the world map", function() return DB().worldMapSpots ~= false end,
-    function(on)
-      if NS.WorldMapPins and NS.WorldMapPins.SetEnabled then
-        NS.WorldMapPins.SetEnabled(on)
-      else
-        DB().worldMapSpots = on
-      end
-      RefreshOpacity()
-    end, "Our discs on the game's own world map, slightly see-through until you point at them. "
-      .. "Click one to open the compact window on that place and search it.", true)
-
-  -- "Spot opacity" over a slider and a "80 %" number box (W.SliderWithInput): the discs'
-  -- resting opacity, 20% to 100% in 5% steps, applied to the open world map as it moves.
-  do
-    local OPACITY_MIN, OPACITY_MAX, OPACITY_STEP = 20, 100, 5
-    local function Percent()
-      local a = tonumber(DB().worldMapSpotAlpha) or tonumber(NS.DEFAULTS.worldMapSpotAlpha) or 0.6
-      local pct = math.floor(a * 100 / OPACITY_STEP + 0.5) * OPACITY_STEP
-      return math.max(OPACITY_MIN, math.min(OPACITY_MAX, pct))
-    end
-
-    local opacity = W.SliderWithInput(content, {
+    { kind = "section", text = "Map" },
+    { kind = "check", label = "Show inn spots on the world map",
+      get = function() return DB().worldMapSpots ~= false end,
+      set = function(on)
+        if NS.WorldMapPins and NS.WorldMapPins.SetEnabled then
+          NS.WorldMapPins.SetEnabled(on)
+        else
+          DB().worldMapSpots = on
+        end
+        RefreshOpacity()
+      end,
+      tip = "Our discs on the game's own world map, slightly see-through until you point at them. "
+        .. "Click one to open the compact window on that place and search it." },
+    -- "Spot opacity" over a slider and a "80 %" number box (W.SliderWithInput), applied to
+    -- the open world map as it moves; greyed out while the spots are off.
+    { kind = "slider", indent = INDENT, opts = {
       min = OPACITY_MIN, max = OPACITY_MAX, step = OPACITY_STEP,
       label = "Spot opacity", suffix = "%", get = Percent,
       tooltip = "How visible the discs on the world map are until you point at them.",
@@ -229,96 +236,213 @@ function NS.Settings.Create(parent)
         -- Stored as set: WorldMapPins.SetAlpha may round to its own step.
         DB().worldMapSpotAlpha = pct / 100
       end,
-    })
-    opacity:SetPoint("TOPLEFT", content, "TOPLEFT", 30, y - 2)
+    } },
+    { kind = "check", label = "Show me on the map",
+      get = function() return DB().showSelf end,
+      set = function(on)
+        DB().showSelf = on
+        if NS.MapView and NS.MapView.Refresh then NS.MapView:Refresh() end
+      end },
+    { kind = "check", label = "Show the Liminal Network list",
+      get = function() return DB().showOnlineList ~= false end,
+      set = function(on)
+        DB().showOnlineList = on
+        if NS.ListView and NS.ListView.Refresh then NS.ListView.Refresh() end
+      end,
+      tip = "Lists every place where a Liminal Network player is resting right now, even when you "
+        .. "have not searched for it. Map pins are always shown." },
+    { kind = "check", label = "Show minimap button",
+      get = function() return not (type(DB().minimap) == "table" and DB().minimap.hide) end,
+      set = function(on)
+        if NS.MinimapButton and NS.MinimapButton.SetShown then
+          pcall(NS.MinimapButton.SetShown, on)
+        else
+          if type(DB().minimap) ~= "table" then DB().minimap = {} end
+          DB().minimap.hide = not on
+        end
+      end,
+      tip = "Left-click opens Innlight, right-click switches between the compact and the full "
+        .. "window. Also /inn minimap." },
+  }
 
-    RefreshOpacity = function()
-      opacity:SetValue(Percent())
-      opacity:SetEnabled(DB().worldMapSpots ~= false)
-    end
+  -- Row kinds: build(row) once; measure(row, width) -> the row's height at a content width
+  -- (fitting widths and wraps on the way); place(row, y) anchors it with its top at y.
+  local checks, byId = {}, {}
+  local whisperEdit, tipTextEdit
+  local KINDS = {}
 
-    RefreshOpacity()
-    y = y - 46
+  -- A gold header and the thin rule under it.
+  KINDS.section = {
+    build = function(row)
+      row.header = W.SectionHeader(content, row.text, 0, PAD)
+      row.rule = W.Divider(content, 0, PAD)
+    end,
+    measure = function(row)
+      row.textH = TextHeight(row.header, 14)
+      return row.textH + RULE_GAP + 1
+    end,
+    place = function(row, y)
+      PlaceAt(row.header, content, PAD, y)
+      local ruleY = y - row.textH - RULE_GAP
+      row.rule:ClearAllPoints()
+      row.rule:SetPoint("TOPLEFT", content, "TOPLEFT", PAD, ruleY)
+      row.rule:SetPoint("TOPRIGHT", content, "TOPRIGHT", -PAD, ruleY)
+    end,
+  }
+
+  -- A checkbox whose label starts LABEL_GAP right of the drawn box, its first line centred
+  -- on the box, so every label shares one left edge; a label too long for the width wraps
+  -- and the row grows to fit. The label stays clickable over its drawn width.
+  KINDS.check = {
+    build = function(row)
+      local cb = W.Check(content, row.label, 200)
+      cb.label:ClearAllPoints()
+      cb.label:SetPoint("TOPLEFT", cb, "TOPRIGHT", LABEL_GAP - BOX_ART, -LABEL_DROP)
+      cb.get = row.get
+      cb:SetValue(row.get())
+      cb.OnValueChanged = row.set
+      if row.tip then W.Tooltip(cb, row.label, row.tip) end
+      checks[#checks + 1] = cb
+      row.cb = cb
+    end,
+    measure = function(row, width)
+      local cb = row.cb
+      local wrapW = math.max(60, math.floor(width - CHECK_X - CHECK - (LABEL_GAP - BOX_ART) - PAD))
+      cb.label:SetWidth(wrapW)
+      local textW = cb.label:GetStringWidth() or 0
+      local labelH = TextHeight(cb.label, 0)
+      if labelH <= 0 then labelH = (textW > wrapW) and 26 or 13 end
+      cb:SetHitRectInsets(0, -(math.min(textW, wrapW) + LABEL_GAP), 0, 0)
+      return math.max(CHECK, LABEL_DROP + labelH + 2)
+    end,
+    place = function(row, y)
+      PlaceAt(row.cb, content, CHECK_X, y)
+    end,
+  }
+
+  -- The slider row, indented under its checkbox; the slider takes the width the box leaves.
+  KINDS.slider = {
+    build = function(row)
+      local slider = W.SliderWithInput(content, row.opts)
+      row.slider = slider
+      RefreshOpacity = function()
+        slider:SetValue(Percent())
+        slider:SetEnabled(DB().worldMapSpots ~= false)
+      end
+    end,
+    measure = function(row, width)
+      local x = PAD + (row.indent or 0)
+      if row.slider.SetLayoutWidth then row.slider:SetLayoutWidth(width - x - PAD) end
+      return math.ceil(row.slider:GetHeight() or 40)
+    end,
+    place = function(row, y)
+      PlaceAt(row.slider, content, PAD + (row.indent or 0), y)
+    end,
+  }
+
+  -- The template box (multi-line, saved as you type) across the content: at least
+  -- WHISPER_LINES lines, more when the text needs them, measured on an invisible copy of
+  -- its font at the same width.
+  KINDS.whisper = {
+    build = function(row)
+      local box = W.Inset(content)
+      box:EnableMouse(true)
+      local edit = CreateFrame("EditBox", nil, box)
+      edit:SetMultiLine(true)
+      edit:SetAutoFocus(false)
+      edit:SetMaxLetters(255)
+      edit:SetPoint("TOPLEFT", box, "TOPLEFT", WHISPER_INSET_X, -WHISPER_INSET_Y)
+      edit:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -WHISPER_INSET_X, WHISPER_INSET_Y)
+      edit:SetFontObject("GameFontHighlightSmall")
+      edit:SetText(WhisperText())
+      box:SetScript("OnMouseDown", function() edit:SetFocus() end)
+      local probe = W.Text(box, "GameFontHighlightSmall")
+      probe:SetWordWrap(true)
+      probe:SetAlpha(0)
+      probe:SetPoint("TOPLEFT", box, "TOPLEFT", WHISPER_INSET_X, -WHISPER_INSET_Y)
+      row.box, row.probe = box, probe
+      whisperEdit = edit
+    end,
+    measure = function(row, width)
+      local boxW = math.max(60, math.floor(width - PAD - PAD))
+      local probe = row.probe
+      probe:SetWidth(boxW - WHISPER_INSET_X - WHISPER_INSET_X)
+      probe:SetText("Ag")
+      local lineH = TextHeight(probe, 12)
+      probe:SetText(whisperEdit:GetText() or "")
+      local lines = math.max(WHISPER_LINES, math.ceil(TextHeight(probe, 0) / lineH - 0.25))
+      local boxH = lines * lineH + WHISPER_INSET_Y + WHISPER_INSET_Y
+      row.box:SetSize(boxW, boxH)
+      return boxH
+    end,
+    place = function(row, y)
+      PlaceAt(row.box, content, PAD, y)
+    end,
+  }
+
+  -- A grey line (GameFontDisableSmall) across the content; it wraps and the row follows.
+  KINDS.text = {
+    build = function(row)
+      local fs = W.Text(content, "GameFontDisableSmall")
+      fs:SetWordWrap(true)
+      if row.text then fs:SetText(row.text) end
+      row.fs = fs
+      byId[row.id] = fs
+    end,
+    measure = function(row, width)
+      row.fs:SetWidth(math.max(40, width - PAD - PAD))
+      return TextHeight(row.fs, 12)
+    end,
+    place = function(row, y)
+      PlaceAt(row.fs, content, PAD, y)
+    end,
+  }
+
+  -- "Tip text" and its box (InputBoxTemplate, whose border starts INPUT_ART left of the box)
+  -- on one line; the box takes the rest of the width and its text keeps TIP_INSET clear of
+  -- the right border. An empty box means no tip ({tip} expands to nothing).
+  KINDS.tip = {
+    build = function(row)
+      local edit = W.InputBox(content, 200, INPUT_H)
+      edit:SetMaxLetters(100)
+      edit:SetTextInsets(0, TIP_INSET, 0, 0)
+      edit:SetText(TipText())
+      local label = W.Text(content, "GameFontHighlight")
+      label:SetText(row.label)
+      label:SetPoint("RIGHT", edit, "LEFT", -(INPUT_ART + PAD), 0)
+      row.edit, row.labelFs = edit, label
+      tipTextEdit = edit
+    end,
+    measure = function(row, width)
+      local labelW = math.ceil(row.labelFs:GetStringWidth() or 0)
+      if labelW <= 0 then labelW = 50 end
+      row.x = PAD + labelW + PAD + INPUT_ART
+      row.edit:SetWidth(math.max(60, width - row.x - PAD))
+      return INPUT_H
+    end,
+    place = function(row, y)
+      PlaceAt(row.edit, content, row.x, y)
+    end,
+  }
+
+  for _, row in ipairs(ROWS) do KINDS[row.kind].build(row) end
+  local preview = byId.preview
+
+  -- The gap above `row`: TOP_PAD for the first, SECTION_GAP above every later section, PAD
+  -- under a section's rule, ROW_GAP between rows.
+  local function GapAbove(row, prev)
+    if not prev then return TOP_PAD end
+    if row.kind == "section" then return SECTION_GAP end
+    if prev.kind == "section" then return PAD end
+    return ROW_GAP
   end
-
-  CheckRow("Show the Liminal Network list", function() return DB().showOnlineList ~= false end,
-    function(on)
-      DB().showOnlineList = on
-      if NS.ListView and NS.ListView.Refresh then NS.ListView.Refresh() end
-    end, "Lists every place where a Liminal Network player is resting right now, even when you "
-      .. "have not searched for it. Map pins are always shown.")
-
-  CheckRow("Debug chatter", function() return DB().debug end, function(on)
-    DB().debug = on
-  end, "Prints diagnostic messages in chat.")
-
-  -- Whisper template (multi-line, saved as you type) and its live preview -------------------
-  y = y - 6
-  SectionLabel(content, "Whisper template", 8, y)
-  y = y - 18
-
-  local whisperBox = W.Inset(content)
-  whisperBox:SetPoint("TOPLEFT", content, "TOPLEFT", 6, y)
-  whisperBox:SetPoint("RIGHT", content, "RIGHT", -6, 0)
-  whisperBox:SetHeight(60)
-  whisperBox:EnableMouse(true)
-
-  local whisperEdit = CreateFrame("EditBox", nil, whisperBox)
-  whisperEdit:SetMultiLine(true)
-  whisperEdit:SetAutoFocus(false)
-  whisperEdit:SetMaxLetters(255)
-  whisperEdit:SetPoint("TOPLEFT", whisperBox, "TOPLEFT", 8, -7)
-  whisperEdit:SetPoint("BOTTOMRIGHT", whisperBox, "BOTTOMRIGHT", -8, 7)
-  whisperEdit:SetFontObject("GameFontHighlightSmall")
-  whisperEdit:SetText(WhisperText())
-  whisperBox:SetScript("OnMouseDown", function() whisperEdit:SetFocus() end)
-  y = y - 64
-
-  -- "Preview: Hi Jaina! Could I ... Goldshire? I'll tip you on arrival!" Wraps; the tip
-  -- controls below follow its height.
-  local preview = W.Text(content, "GameFontDisableSmall")
-  preview:SetWordWrap(true)
-  preview:SetPoint("TOPLEFT", content, "TOPLEFT", 10, y)
-  preview:SetPoint("RIGHT", content, "RIGHT", -8, 0)
-  local previewTop = -y
-
-  -- Tip: the placeholder legend, "Tip text" with its box, then a grey hint (wraps) ----------
-  local tipBlock = CreateFrame("Frame", nil, content)
-  tipBlock:SetPoint("TOPLEFT", preview, "BOTTOMLEFT", -10, -6)
-  tipBlock:SetPoint("RIGHT", content, "RIGHT", 0, 0)
-  tipBlock:SetHeight(TIP_TOP_H + 24)
-
-  local legend = W.Text(tipBlock, "GameFontDisableSmall")
-  legend:SetPoint("TOPLEFT", tipBlock, "TOPLEFT", 10, 0)
-  legend:SetText("Placeholders: {name}  {town}  {zone}  {tip}")
-
-  local tipLabel = W.Text(tipBlock, "GameFontNormal")
-  tipLabel:SetPoint("TOPLEFT", tipBlock, "TOPLEFT", 8, -22)
-  tipLabel:SetText("Tip text")
-
-  -- InputBoxTemplate draws its border from 5 px left of the box to its right edge, so the box
-  -- starts 5 px after the label's left edge and its text keeps TIP_INSET clear of the right
-  -- border. An empty box means no tip ({tip} expands to nothing).
-  local tipTextEdit = W.InputBox(tipBlock, 200, 20)
-  tipTextEdit:ClearAllPoints()
-  tipTextEdit:SetPoint("TOPLEFT", tipBlock, "TOPLEFT", 13, -40)
-  tipTextEdit:SetPoint("RIGHT", tipBlock, "RIGHT", -12, 0)
-  tipTextEdit:SetMaxLetters(100)
-  tipTextEdit:SetTextInsets(0, TIP_INSET, 0, 0)
-  tipTextEdit:SetText(TipText())
-
-  local tipHint = W.Text(tipBlock, "GameFontDisableSmall")
-  tipHint:SetWordWrap(true)
-  tipHint:SetPoint("TOPLEFT", tipBlock, "TOPLEFT", 10, -TIP_TOP_H)
-  tipHint:SetPoint("RIGHT", tipBlock, "RIGHT", -8, 0)
-  tipHint:SetText("Inserted where your whisper template says {tip}. Leave it empty for no tip text, or remove the {tip} marker.")
 
   -- About, pinned to the pane's bottom (outside the scroll area): a faint rule, "Innlight
   -- v0.1.0", then "by ImpalerV (Marvi Sparkweaver)" with the character in mage teal, all at
   -- ABOUT_ALPHA. Hovering the author line lists the credits; none are drawn in the pane.
   local about = CreateFrame("Frame", nil, frame)
-  about:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", PAD, PAD)
-  about:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -PAD, PAD)
+  about:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", AREA_PAD, AREA_PAD)
+  about:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -AREA_PAD, AREA_PAD)
   about:SetHeight(ABOUT_H)
   about:SetAlpha(ABOUT_ALPHA)
 
@@ -330,7 +454,7 @@ function NS.Settings.Create(parent)
   rule:SetPoint("TOPRIGHT", about, "TOPRIGHT", -8, 0)
 
   local versionLine = W.Text(about, "GameFontNormal")
-  versionLine:SetPoint("TOPLEFT", about, "TOPLEFT", 10, -9)
+  versionLine:SetPoint("TOPLEFT", about, "TOPLEFT", PAD, -9)
   versionLine:SetPoint("TOPRIGHT", about, "TOPRIGHT", -8, -9)
   versionLine:SetText("Innlight v" .. tostring(NS.ADDON_VERSION or "?"))
 
@@ -369,21 +493,28 @@ function NS.Settings.Create(parent)
     authorHit:SetWidth(math.max(40, math.ceil(shown)))
   end
 
-  -- Content width from the pane, then its height: everything above the preview, the
-  -- preview's wrapped lines (the font string has no fixed height, so it grows with its
-  -- text), then the tip block, whose hint wraps too.
+  -- Layout: the content's width from the pane, then every row measured at that width and
+  -- stacked from the top; the content's height is where the last row ends.
   local relaying = false
   local function Relayout()
     if relaying then return end
     relaying = true
     local width = ContentWidth()
     if width > 1 and math.abs((content:GetWidth() or 0) - width) > 0.5 then content:SetWidth(width) end
-    local textH = preview:GetStringHeight() or 0
-    local tipH = TIP_TOP_H + math.max(tipHint:GetStringHeight() or 0, 12)
-    tipBlock:SetHeight(tipH)
-    contentH = previewTop + math.max(textH, 12) + 6 + tipH + 8
-    area:SetContentHeight(contentH)
-    FitBar()
+    if width > 1 then
+      local y, prev = 0, nil
+      for _, row in ipairs(ROWS) do
+        local kind = KINDS[row.kind]
+        y = y - GapAbove(row, prev)
+        local h = kind.measure(row, width)
+        kind.place(row, y)
+        y = y - h
+        prev = row
+      end
+      contentH = BOTTOM_PAD - y
+      area:SetContentHeight(contentH)
+      FitBar()
+    end
     FitAuthorHit()
     relaying = false
   end
@@ -394,9 +525,8 @@ function NS.Settings.Create(parent)
     preview:SetText("Preview: " .. ((ok and type(filled) == "string") and filled or "?"))
     Relayout()
   end
-  -- The width sets how the preview wraps: measure now and again once the layout has
-  -- settled. The pane's own size changes (the window switching between full and compact)
-  -- re-run it too.
+  -- The width sets how the texts wrap: measure now and again once the layout has settled.
+  -- The pane's own size changes (the window switching between full and compact) re-run it.
   local function RelayoutSoon()
     Relayout()
     if C_Timer and C_Timer.After then C_Timer.After(0, Relayout) end

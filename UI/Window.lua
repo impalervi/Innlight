@@ -177,9 +177,9 @@ end
 -- Returns true when a portrait is shown.
 local function SetPortrait(f)
   local tex = PortraitTexture(f)
-  local done = type(f.SetPortraitToAsset) == "function" and pcall(f.SetPortraitToAsset, f, W.INNKEEPER)
+  local done = type(f.SetPortraitToAsset) == "function" and pcall(f.SetPortraitToAsset, f, W.ADDON_ICON or W.INNKEEPER)
   if not done and tex and tex.SetTexture then
-    done = pcall(tex.SetTexture, tex, W.INNKEEPER)
+    done = pcall(tex.SetTexture, tex, W.ADDON_ICON or W.INNKEEPER)
   end
   if not done then
     if type(ButtonFrameTemplate_HidePortrait) == "function" then pcall(ButtonFrameTemplate_HidePortrait, f) end

@@ -22,11 +22,12 @@ NS.DEFAULTS = {
   showSelf = true,           -- show own position on the map
   showOnlineList = true,     -- list the Liminal Network section (network players in unsearched places)
   window = { x = nil, y = nil }, -- saved window position
-  worldMapSpots = true,      -- our inn discs on Blizzard's world map (UI/WorldMapPins.lua)
+  worldMapSpots = false,     -- our inn discs on Blizzard's world map (UI/WorldMapPins.lua); opt-in
   worldMapSpotAlpha = 0.6,   -- their resting opacity (0.2 .. 1, 5% steps in Settings); 1 on hover
   debug = false,             -- bootstrap chatter and the auto diagnostic dump
   compact = false,           -- compact window: no map, search + list + detail with a map preview
   leavePartyAfterTrip = false, -- leave the group on arrival when it was joined only for the trip
+  minimap = { hide = false },  -- LibDBIcon button state (hide, minimapPos, lock); UI/MinimapButton.lua
 }
 
 -- Earlier default whispers: a saved template still equal to one of them follows the new
@@ -392,6 +393,7 @@ local function PrintHelp()
   NS.Print("/inn share on|off - share where you rest so mages can teleport to you")
   NS.Print("/inn scan <zone or town> - search that zone or town for players (one /who)")
   NS.Print("/inn compact - switch between the compact and the full window")
+  NS.Print("/inn minimap - show or hide the minimap button")
   NS.Print("/inn trip - print the current trip (requested, invited, party, cast, summoned, arrived)")
   NS.Print("/inn cancel - cancel the current trip")
   NS.Print("/inn debug - toggle debug chatter")
@@ -472,6 +474,8 @@ local function SlashHandler(msg)
       if not NS.Window.IsShown() then NS.Window.Show() end
     end
     NS.Print(on and "compact window" or "full window")
+  elseif cmd == "minimap" then
+    if NS.MinimapButton and NS.MinimapButton.Toggle then NS.MinimapButton.Toggle() end
   elseif cmd == "scan" then
     -- A typed slash command runs inside the Enter key press, so SendWho is allowed here.
     -- One /who only: a whole-zone search plan is walked click by click in the window.

@@ -14,6 +14,13 @@ W.WHITE8X8 = "Interface\\Buttons\\WHITE8x8"
 W.CIRCLE = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 W.ROW_HIGHLIGHT = "Interface\\QuestFrame\\UI-QuestTitleHighlight"
 W.INNKEEPER = "Interface\\Minimap\\Tracking\\Innkeeper"
+-- Our own shipped art (Media/*.tga). Files we ship cannot be missing from the client data,
+-- so these are the one kind of file path that is safe to load directly.
+W.ADDON_ICON = "Interface\\AddOns\\Innlight\\Media\\icon"
+W.MINIMAP_ICON = "Interface\\AddOns\\Innlight\\Media\\minimap"
+W.PIN_LANTERN = "Interface\\AddOns\\Innlight\\Media\\pin-lantern"
+W.PIN_NET = "Interface\\AddOns\\Innlight\\Media\\pin-net"   -- lantern emblem, full colour: someone there is on the network
+W.PIN_SCAN = "Interface\\AddOns\\Innlight\\Media\\pin-scan" -- the same emblem, grey: only scanned players known
 W.PLUS = "Interface\\Buttons\\UI-PlusButton-Up"
 W.MINUS = "Interface\\Buttons\\UI-MinusButton-Up"
 W.GEAR = "Interface\\Buttons\\UI-OptionsButton"
@@ -65,7 +72,13 @@ function W.ApplyIconSpec(tex, spec)
   if type(spec) == "string" then return nil end -- raw paths are not used any more
   local horde = UnitFactionGroup and select(1, UnitFactionGroup("player")) == "Horde"
   for _, cand in ipairs(spec) do
-    if cand.atlas then
+    if cand.own then
+      -- A file shipped in this add-on's Media folder (never a client path).
+      if W.SetSmoothTexture(tex, cand.own) then
+        tex:SetTexCoord(0, 1, 0, 1)
+        return "own " .. cand.own
+      end
+    elseif cand.atlas then
       local name = (horde and cand.horde) or cand.atlas
       if AtlasExists(name) and pcall(tex.SetAtlas, tex, name) then
         tex:SetTexCoord(0, 1, 0, 1)
@@ -530,6 +543,28 @@ function W.Inset(parent)
   local f, template = W.Make("Frame", parent, nil, "InsetFrameTemplate", "BackdropTemplate")
   if template ~= "InsetFrameTemplate" then Backdrop(f, 0.85) end
   return f
+end
+
+--- A gold GameFontNormal section header with its top-left corner at (`x`, `y`) in `parent`
+--- (x defaults to 10). Returns the FontString; re-anchor it to move it.
+function W.SectionHeader(parent, text, y, x)
+  local fs = W.Text(parent, "GameFontNormal")
+  fs:SetPoint("TOPLEFT", parent, "TOPLEFT", x or 10, y or 0)
+  fs:SetText(text or "")
+  return fs
+end
+
+--- A thin horizontal rule (1 px of the white square at 25% white) across `parent` at `y`,
+--- `inset` px (default 10) clear of either side. Returns the texture.
+function W.Divider(parent, y, inset)
+  inset = inset or 10
+  local rule = parent:CreateTexture(nil, "ARTWORK")
+  rule:SetTexture(W.WHITE8X8)
+  rule:SetVertexColor(1, 1, 1, 0.25)
+  rule:SetHeight(1)
+  rule:SetPoint("TOPLEFT", parent, "TOPLEFT", inset, y or 0)
+  rule:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -inset, y or 0)
+  return rule
 end
 
 --- UIPanelButtonTemplate (red Blizzard button). Disabled buttons still show tooltips.
@@ -1241,6 +1276,19 @@ function W.SliderWithInput(parent, opts)
   end
 
   function row:GetValue() return current end
+
+  --- Fits the row to `width` px: the slider takes what the number box and suffix leave.
+  function row:SetLayoutWidth(width)
+    width = tonumber(width) or 0
+    if width <= 1 then return end
+    local sliderW = math.max(80, math.floor(width - 12 - BOX_W - 24))
+    if holder and holder ~= slider then
+      holder:SetWidth(sliderW)
+    elseif holder then
+      slider:SetWidth(sliderW - 20)
+    end
+    self:SetWidth(width)
+  end
 
   function row:SetEnabled(on)
     enabled = on and true or false

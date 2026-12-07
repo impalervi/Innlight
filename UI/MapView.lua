@@ -1,4 +1,5 @@
 local ADDON, NS = ...
+local BS2 = string.char(92, 92)
 
 -- Embedded map canvas + data provider, with a fallback canvas for clients where
 -- MapCanvasFrameTemplate is missing or errors (spec 4.4).
@@ -70,6 +71,7 @@ end
 -- by W.ApplyIconSpec through C_Texture.GetAtlasInfo); none resolving leaves the lit disc bare.
 local LIT_DISC = { 0.30, 0.32, 0.38 }
 local PEOPLE_GLYPH = {
+  { own = NS.Widgets and NS.Widgets.PIN_LANTERN or ("Interface" .. BS2 .. "AddOns" .. BS2 .. "Innlight" .. BS2 .. "Media" .. BS2 .. "pin-lantern") },
   { atlas = "socialqueuing-icon-group" },
   { atlas = "groupfinder-icon-friend" },
   { atlas = "UI-HUD-UnitFrame-Player-Group-FriendOnlineIcon" },
@@ -134,7 +136,10 @@ function InnlightPinMixin:StyleArt()
     self.Lit:SetVertexColor(LIT_DISC[1], LIT_DISC[2], LIT_DISC[3], 1)
   end
   if self.Glyph then
-    self.hasGlyph = W.ApplyIconSpec(self.Glyph, PEOPLE_GLYPH) ~= nil
+    local how = W.ApplyIconSpec(self.Glyph, PEOPLE_GLYPH)
+    self.hasGlyph = how ~= nil
+    self.glyphIsOwn = type(how) == "string" and how:sub(1, 4) == "own "
+    if self.glyphIsOwn then self.Glyph:SetSize(16, 16) end
     self.Glyph:Hide()
   end
 end
@@ -154,9 +159,31 @@ function InnlightPinMixin:SetArt(dest)
   -- Never a number on the disc: any place with players is lit and carries the people glyph;
   -- the green dot says some of them are on the network; counts live in the tooltip.
   local lit = (net + scan) > 0
-  if self.Network then self.Network:SetShown(net > 0) end
-  if self.Lit then self.Lit:SetShown(lit) end
-  if self.Glyph then self.Glyph:SetShown(lit and self.hasGlyph == true) end
+  -- A place with players shows the lantern emblem as the whole disc: full colour when
+  -- someone there is on the network, grey when only scanned players are known. The
+  -- ring/disc/"?" look is kept for places with nobody known yet.
+  local W = NS.Widgets
+  local emblem = lit and self.Emblem and W and W.PIN_NET and W.PIN_SCAN
+  if emblem and not W.SetSmoothTexture(self.Emblem, net > 0 and W.PIN_NET or W.PIN_SCAN) then
+    emblem = false -- art failed to load: fall back to the ring/disc look below
+  end
+  if self.Emblem then self.Emblem:SetShown(emblem and true or false) end
+  if self.Backing then self.Backing:SetShown(not emblem) end
+  if self.Ring then self.Ring:SetShown(not emblem) end
+  if self.Network then self.Network:SetShown(net > 0 and not emblem) end
+  if self.Lit then self.Lit:SetShown(lit and not emblem) end
+  if self.Glyph then
+    self.Glyph:SetShown(lit and not emblem and self.hasGlyph == true)
+    -- Our lantern glyph is white art: tint it ice blue when someone there is on the network,
+    -- light grey when only scanned players are known. Atlas glyphs keep their own colours.
+    if self.glyphIsOwn then
+      if net > 0 then
+        self.Glyph:SetVertexColor(NS.Theme.accent[1], NS.Theme.accent[2], NS.Theme.accent[3], 1)
+      else
+        self.Glyph:SetVertexColor(0.86, 0.87, 0.9, 1)
+      end
+    end
+  end
   local label = self.Label
   if not label then return end
   if suggestion then

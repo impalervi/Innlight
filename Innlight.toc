@@ -4,12 +4,15 @@
 ## Author: ImpalerV (Marvi Sparkweaver)
 ## Version: 0.1.0
 ## SavedVariables: InnlightDB
-# This icon file is proven to load on Forever (the AddOn list shows it). Do not swap it for
-# an unverified path: a bad texture path can crash the Forever client.
-## IconTexture: Interface\Icons\Spell_Arcane_PortalStormwind
+# Our own shipped art (Media/icon.tga). Never point this at a client path: a texture path
+# whose data is missing can crash the Forever client.
+## IconTexture: Interface\AddOns\Innlight\Media\icon
 ## X-License: MIT (code); Data/Reveal.lua from OpenMap (MIT)
 
 Libs\LibStub\LibStub.lua
+Libs\CallbackHandler-1.0\CallbackHandler-1.0.lua
+Libs\LibDataBroker-1.1\LibDataBroker-1.1.lua
+Libs\LibDBIcon-1.0\LibDBIcon-1.0.lua
 Libs\LibSharedScrollsNetwork-3.0\lib.xml
 
 Core\Theme.lua
@@ -33,3 +36,4 @@ UI\MapPreview.lua
 UI\DetailView.lua
 UI\Settings.lua
 UI\Window.lua
+UI\MinimapButton.lua

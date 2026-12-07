@@ -870,57 +870,95 @@ gives way); the hint heads the list inset.
   carry an explicit strata from creation; levels kept), so the map never drops behind the
   window in full mode.
 - Redrawn on `DESTINATIONS_CHANGED` only while the world map is open; otherwise marked stale
-  and redrawn when it opens. Setting `worldMapSpots` (default on, "Show inn spots on the
+  and redrawn when it opens. Setting `worldMapSpots` (default off, "Show inn spots on the
   world map") removes them at once when turned off; "Spot opacity" (`worldMapSpotAlpha`)
   re-applies the resting alpha to the discs on the open map at once
   (`NS.WorldMapPins.SetAlpha`, else a redraw).
 
+### 5.7 Minimap button (`UI/MinimapButton.lua`)
+
+- A LibDataBroker-1.1 `launcher` object "Innlight" shown by LibDBIcon-1.0 (both vendored
+  unmodified in `Libs/`, with CallbackHandler-1.0), registered at `PLAYER_LOGIN` with
+  `db.minimap` (default `{ hide = false }`; LibDBIcon keeps `minimapPos` / `lock` there).
+- Icon (interim, a designed one comes later): `C_Item.GetItemIconByID(213548)` (the
+  Scroll of Liminal Passage), guarded, retried once 5 s after login; fallback
+  `Interface\Minimap\Tracking\Innkeeper` (proven on this client). No raw icon paths.
+- Left-click: `NS.Window.Toggle()`. Right-click: compact / full switch, as `/inn compact`.
+- Tooltip: "Innlight", the status line ("Connected · N Liminal Network players online",
+  "Connecting...", "Not connected (why)") from `NS.Network.Status()`, then grey
+  "Left-click: open" and "Right-click: compact / full"; rebuilt on `NETWORK_STATUS`
+  while shown over the button.
+- "Show minimap button" (Settings, Map section) and `/inn minimap` set `db.minimap.hide`
+  and call `LibDBIcon:Show/Hide("Innlight")` at once. Every library call is pcall-guarded:
+  without LibDBIcon the addon loads and the button is simply absent.
+
 ## 6. Settings pane
 
-The title and Back stay fixed at the top and the About block (5.1) at the bottom, under the
-same faint rule in both window sizes; the controls sit in a `W.ScrollArea` between them (the
-scrollbar's room is taken only while they overflow, e.g. in the compact window). Checkboxes,
-each with a tooltip; a label too long for one line wraps:
+The "Settings" title (top left) and Back (top right) stay fixed at the top and the About
+block (5.1) at the bottom, under the same faint rule in both window sizes; the controls sit
+in a `W.ScrollArea` between them (the scrollbar's room is taken only while they overflow;
+they scroll in both the compact window and the full one's 300 px sidebar). The pane is a
+Blizzard-style options page built from a declarative list of rows in `UI/Settings.lua`: one
+layout pass measures every row at the current content width (wrapped labels and texts
+included) and stacks them, so the spacing is computed, never tuned per row.
 
-- "Show me as available on the Liminal Network" (`db.shareLocation`), with a grey second
-  line under it (`GameFontDisableSmall`, wraps at the label width) "so other players can
-  teleport to my location while I rest at an inn or city"; tooltip: "While you rest at an
-  inn or in a city, other Liminal Network players see you on their map and a mage can
-  request passage to you. Turn it off to stay off the list."
-- "Friends & guild only" (`db.friendsOnly`, after /reload).
-- "Ask me before a network mage joins my party" (`db.confirmVisitors`; tooltip: "When off,
-  a mage who requests passage is invited to your party automatically. When on, you get a
-  popup first.").
-- "Show me on the map" (`db.showSelf`).
-- "Show inn spots on the world map" (`db.worldMapSpots`, default on; 5.6), followed by
-  "Spot opacity" (`W.SliderWithInput`): the label above a slider
-  (`MinimalSliderWithSteppersTemplate` through its `Init(value, min, max, steps,
-  formatters)` API and `OnValueChanged` callback, else `UISliderTemplate`, each created in
-  pcall; obey-step-on-drag) with a numeric `InputBoxTemplate` box (44 px) and "%" to its
-  right. `db.worldMapSpotAlpha`, 20% .. 100% in 5% steps, default 80%, applied to the discs
-  on the open world map. Dragging updates the box at once and applies at most once per
-  0.1 s, then the final value on mouse-up; a typed number is clamped to 20..100 and rounded
-  to 5 on Enter or when the box loses focus (Escape restores the value). When neither
-  slider template builds, `-` / `+` `UIPanelButtonTemplate` buttons around the box stand
-  in. The whole row greys out and stops taking input while the spots are off.
-- "Show the Liminal Network list" (`db.showOnlineList`, default on): the list's Liminal
-  Network section (5.1); when off the list only shows the current search. Tooltip: "Lists
-  every place where a Liminal Network player is resting right now, even when you have not
-  searched for it. Map pins are always shown."
-- "Debug chatter" (`db.debug`).
+Layout: each section opens with a gold `GameFontNormal` header (`W.SectionHeader`) and a
+thin rule 4 px under it (`W.Divider`: 1 px of WHITE8x8 at 25% white). Content keeps a 10 px
+margin left and right, 10 px between a section's rule and its first row, 6 px between rows
+and 14 px between sections. Checkboxes (`UICheckButtonTemplate`) line their drawn box up
+with the header; every label starts 4 px right of the box on one left edge, its first line
+centred on the box, and a label too long for the width wraps (the row grows). Each checkbox
+has a tooltip unless noted.
 
-Spare chat slots has no control (`db.spareSlots` keeps its default, 1). Whisper template: a
-multi-line edit box saved as you type, then a live "Preview: …" line
-(`GameFontDisableSmall`, wraps) showing `NS.FormatWhisper` on the text being typed with
-Jaina / Goldshire / Elwynn Forest and the current tip, refreshed on every edit of either
-box; then the placeholder legend. `NS.FormatWhisper(host, dest, template)` replaces every
-`{word}` in one `gsub` pass with a replacement function: name / town / zone / tip in any case
-(`{Name}`, `{NAME}`), unknown words left as typed, values never read as patterns; a blank
-template falls back to the default, control characters become spaces, 255 bytes at most.
-Tip: a gold "Tip text" label over a box (`InputBoxTemplate`, `db.tipText`, default "I'll
-tip you on arrival!", saved as you type), then a grey hint (`GameFontDisableSmall`, wraps)
-"Inserted where your whisper template says {tip}. Leave it empty for no tip." There is no
-tip checkbox: `{tip}` is the trimmed text, empty when the box is empty. No gold amount. Minimap button (later). Save on change.
+1. **Liminal Network**
+   - "Show me as available on the Liminal Network" (`db.shareLocation`, through
+     `NS.Network.SetShare`); tooltip: "While you rest at an inn or in a city, other Liminal
+     Network players see you on their map and a mage can request passage to you. Turn it off
+     to stay off the list."
+   - "Friends & guild only" (`db.friendsOnly`, `NS.Network.ApplySettings`).
+   - "Ask me before a network mage joins my party" (`db.confirmVisitors`; tooltip: "When
+     off, a mage who requests passage is invited to your party automatically. When on, you
+     get a popup first.").
+2. **Travel**
+   - The template: a multi-line edit box in an inset across the content width, at least
+     three lines tall (taller when the text needs it), saved as you type.
+   - A live "Preview: …" line (`GameFontDisableSmall`, wraps) showing `NS.FormatWhisper` on
+     the text being typed with Jaina / Goldshire / Elwynn Forest and the current tip,
+     refreshed on every edit of either box; then the placeholder legend.
+   - "Tip text" with its box (`InputBoxTemplate`, `db.tipText`, default "I'll tip you on
+     arrival!", saved as you type) on one line, the box taking the rest of the width; then
+     a grey hint (wraps) "Inserted where your whisper template says {tip}. Leave it empty
+     for no tip text, or remove the {tip} marker." There is no tip checkbox: `{tip}` is the
+     trimmed text, empty when the box is empty. No gold amount.
+   - "Leave the party after I arrive" (`db.leavePartyAfterTrip`).
+3. **Map**
+   - "Show inn spots on the world map" (`db.worldMapSpots`, default off; 5.6), followed,
+     indented 16 px, by "Spot opacity" (`W.SliderWithInput`): the label above a slider
+     (`MinimalSliderWithSteppersTemplate` through its `Init(value, min, max, steps,
+     formatters)` API and `OnValueChanged` callback, else `UISliderTemplate`, each created
+     in pcall; obey-step-on-drag) with a numeric `InputBoxTemplate` box (44 px) and "%" to
+     its right; the slider takes the width the box leaves (`row:SetLayoutWidth`).
+     `db.worldMapSpotAlpha`, 20% .. 100% in 5% steps, default 80%, applied to the discs on
+     the open world map (`NS.WorldMapPins.SetAlpha`). Dragging updates the box at once and
+     applies at most once per 0.1 s, then the final value on mouse-up; a typed number is
+     clamped to 20..100 and rounded to 5 on Enter or when the box loses focus (Escape
+     restores the value). When neither slider template builds, `-` / `+`
+     `UIPanelButtonTemplate` buttons around the box stand in. The whole row greys out and
+     stops taking input while the spots are off.
+   - "Show me on the map" (`db.showSelf`; no tooltip).
+   - "Show the Liminal Network list" (`db.showOnlineList`, default on): the list's Liminal
+     Network section (5.1); when off the list only shows the current search. Tooltip:
+     "Lists every place where a Liminal Network player is resting right now, even when you
+     have not searched for it. Map pins are always shown."
+
+There is no Advanced section and no debug checkbox: `db.debug` is toggled only by
+`/inn debug`.
+
+`NS.FormatWhisper(host, dest, template)` replaces every `{word}` in one `gsub` pass with a
+replacement function: name / town / zone / tip in any case (`{Name}`, `{NAME}`), unknown
+words left as typed, values never read as patterns; a blank template falls back to the
+default, control characters become spaces, 255 bytes at most. Spare chat slots has no
+control (`db.spareSlots` keeps its default, 1). Minimap button (later). Save on change.
 
 ## 7. In-game validation order (spikes)
 
