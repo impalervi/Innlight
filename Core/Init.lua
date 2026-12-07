@@ -158,6 +158,9 @@ local function OnPlayerLogin()
     local ok, err = pcall(NS.Maps.Init)
     if not ok then NS.Print("Maps.Init failed: " .. tostring(err)) end
   end
+  -- The usual one-line hello in chat: version, author and the command to start with.
+  print(("|cff69ccf0Innlight|r v%s by %s (|cff69ccf0%s|r) loaded. Type |cffffffff/inn|r to open the map, |cffffffff/inn help|r for all commands.")
+    :format(tostring(NS.ADDON_VERSION), tostring(NS.ADDON_AUTHOR), tostring(NS.ADDON_CHARACTER)))
 end
 
 local eventFrame = CreateFrame("Frame")
